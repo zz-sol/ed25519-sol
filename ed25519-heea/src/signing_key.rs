@@ -14,11 +14,11 @@ use core::convert::TryFrom;
 use core::convert::TryInto;
 use curve25519::{constants, scalar::Scalar};
 use rand_core::{CryptoRng, RngCore};
-use sha2::{digest::Update, Digest, Sha512};
+use sha2::{Digest, Sha512, digest::Update};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
-use ed25519::{signature::Signer, Signature};
+use ed25519::{Signature, signature::Signer};
 
 #[cfg(feature = "pkcs8")]
 use ed25519::KeypairBytes;
@@ -31,8 +31,8 @@ use der::pem::LineEnding;
 use pkcs8::der::SecretDocument;
 #[cfg(feature = "pkcs8")]
 use pkcs8::{
-    spki::AlgorithmIdentifierRef, DecodePrivateKey, DecodePublicKey, Document, EncodePrivateKey,
-    EncodePublicKey, ObjectIdentifier, PrivateKeyInfo,
+    DecodePrivateKey, DecodePublicKey, Document, EncodePrivateKey, EncodePublicKey,
+    ObjectIdentifier, PrivateKeyInfo, spki::AlgorithmIdentifierRef,
 };
 #[cfg(all(feature = "pem", feature = "pkcs8"))]
 use zeroize::Zeroizing;

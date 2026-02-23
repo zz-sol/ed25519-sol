@@ -1,14 +1,12 @@
 [package]
-name = "curve25519-derive"
-version = "0.1.1"
+name = "curve25519-derive-sol"
+version = "0.1.0"
 edition = "2021"
 
-repository = "https://github.com/dalek-cryptography/curve25519"
-homepage = "https://github.com/dalek-cryptography/curve25519"
-documentation = "https://docs.rs/curve25519-derive"
+authors = ["Anza Cryptography Team"]
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-description = "curve25519 Derives"
+description = "Proc-macro helpers for curve25519-sol (forked from curve25519-derive)"
 
 [lib]
 proc-macro = true

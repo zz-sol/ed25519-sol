@@ -66,16 +66,16 @@ Add the relevant crate to `Cargo.toml`:
 
 ```toml
 # Core curve arithmetic with HEEA
-curve25519 = { git = "https://github.com/your-org/ed25519-sol", package = "curve25519" }
+curve25519-sol = { git = "https://github.com/zz-sol/ed25519-sol" }
 
 # Ed25519 signatures with fast HEEA verification
-ed25519-heea = { git = "https://github.com/your-org/ed25519-sol" }
+ed25519-heea = { git = "https://github.com/zz-sol/ed25519-sol" }
 ```
 
 ### Standard Ed25519 verification
 
 ```rust
-use ed25519_zebra::{SigningKey, VerificationKey};
+use ed25519_heea::{SigningKey, VerificationKey};
 use rand::thread_rng;
 
 let msg = b"hello world";

@@ -1,24 +1,24 @@
 [package]
-name = "curve25519"
-# Before incrementing:
-# - update CHANGELOG
-# - update README if required by semver
-version = "5.0.0-pre.4"
+name = "curve25519-sol"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85.0"
 authors = [
     "Isis Lovecruft <isis@patternsinthevoid.net>",
     "Henry de Valence <hdevalence@hdevalence.ca>",
+    "Anza Cryptography Team",
 ]
 readme = "README.md"
 license = "BSD-3-Clause"
-repository = "https://github.com/dalek-cryptography/curve25519/tree/main/curve25519"
-homepage = "https://github.com/dalek-cryptography/curve25519"
-documentation = "https://docs.rs/curve25519"
 categories = ["cryptography", "no-std"]
 keywords = ["cryptography", "crypto", "ristretto", "curve25519", "ristretto255"]
-description = "A pure-Rust implementation of group operations on ristretto255 and Curve25519"
+description = "A pure-Rust implementation of group operations on ristretto255 and Curve25519, with HEEA scalar decomposition (forked from curve25519-dalek)"
 exclude = ["**/.gitignore", ".gitignore"]
+
+# Keep the Rust library name as "curve25519" so that all existing `use curve25519::…`
+# references in doc-tests, dependent crates, and source files remain valid.
+[lib]
+name = "curve25519"
 
 [package.metadata.docs.rs]
 rustdoc-args = [
@@ -61,9 +61,11 @@ serde = { version = "1.0", default-features = false, optional = true, features =
 ] }
 zeroize = { version = "1", default-features = false, optional = true }
 
+# Keep the dependency key as "curve25519-derive" so existing #[curve25519_derive::…]
+# attributes in source files remain valid; the actual package is curve25519-derive-sol.
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 cpufeatures = "0.2.17"
-curve25519-derive = "0.1"
+curve25519-derive = { version = "0.1", package = "curve25519-derive-sol" }
 
 [features]
 default = ["alloc", "precomputed-tables", "zeroize"]

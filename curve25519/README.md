@@ -23,7 +23,7 @@ A new `HEEADecomposition` trait and implementation have been added in:
 
 Given a 256-bit hash scalar `h`, `heea_decompose` returns `(ρ, τ, flip_h)` such that:
 
-```
+```text
 ρ ≡ ±τ·h  (mod ℓ)     // ρ and τ are both ≤ 128 bits
 ```
 
@@ -51,7 +51,7 @@ have been removed.
 ## Use
 
 ```toml
-curve25519 = { git = "https://github.com/your-org/ed25519-sol", package = "curve25519" }
+curve25519-sol = { git = "https://github.com/zz-sol/ed25519-sol" }
 ```
 
 ### HEEA decomposition example

@@ -1,11 +1,11 @@
 #[cfg(feature = "pem")]
 use der::pem::LineEnding;
 #[cfg(any(feature = "pem", feature = "pkcs8"))]
-use ed25519_zebra::*;
+use ed25519_heea::*;
 #[cfg(feature = "pkcs8")]
 pub use pkcs8::{
-    spki::AlgorithmIdentifierRef, EncodePrivateKey, EncodePublicKey, ObjectIdentifier,
-    PrivateKeyInfo,
+    EncodePrivateKey, EncodePublicKey, ObjectIdentifier, PrivateKeyInfo,
+    spki::AlgorithmIdentifierRef,
 };
 #[cfg(any(feature = "pem", feature = "pkcs8"))]
 use std::convert::TryFrom;

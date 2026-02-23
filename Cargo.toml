@@ -11,6 +11,6 @@ resolver = "2"
 opt-level = 2
 
 [patch.crates-io]
-curve25519-derive = { path = "./curve25519-derive" }
-curve25519 = { path = "./curve25519" }
+curve25519-derive-sol = { path = "./curve25519-derive" }
+curve25519-sol = { path = "./curve25519" }
 

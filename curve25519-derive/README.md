@@ -88,7 +88,7 @@ unsafe fn func() {}
 ```
 
 ```rust
-use curve25519_derive::unsafe_target_feature;
+use curve25519_derive_sol::unsafe_target_feature;
 
 // No `unsafe` on the function itself!
 # #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -112,7 +112,7 @@ impl core::ops::Add for S {
 ```
 
 ```rust
-use curve25519_derive::unsafe_target_feature;
+use curve25519_derive_sol::unsafe_target_feature;
 
 struct S;
 
@@ -131,7 +131,7 @@ impl core::ops::Add for S {
 ### You can generate specialized copies of a module for each target feature
 
 ```rust
-use curve25519_derive::unsafe_target_feature_specialize;
+use curve25519_derive_sol::unsafe_target_feature_specialize;
 
 # #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[unsafe_target_feature_specialize("sse2", "avx2", conditional("avx512ifma", nightly))]

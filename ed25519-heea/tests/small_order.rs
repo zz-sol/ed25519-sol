@@ -88,7 +88,7 @@ fn conformance() -> Result<(), Report> {
 fn individual_matches_batch_verification() -> Result<(), Report> {
     use core::convert::TryFrom;
     use ed25519::Signature;
-    use ed25519_zebra::{batch, VerificationKey, VerificationKeyBytes};
+    use ed25519_heea::{VerificationKey, VerificationKeyBytes, batch};
 
     for case in SMALL_ORDER_SIGS.iter() {
         let msg = b"Zcash";

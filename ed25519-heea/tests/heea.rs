@@ -1,5 +1,5 @@
-use ed25519_zebra::SigningKey;
-use ed25519_zebra::VerificationKey;
+use ed25519_heea::SigningKey;
+use ed25519_heea::VerificationKey;
 
 use rand::thread_rng;
 

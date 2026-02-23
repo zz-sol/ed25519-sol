@@ -34,7 +34,7 @@
 //!
 //! # Example
 //! ```
-//! # use ed25519_zebra::*;
+//! # use ed25519_heea::*;
 //! let mut batch = batch::Verifier::new();
 //! for _ in 0..32 {
 //!     let sk = SigningKey::new(rand::thread_rng());
@@ -58,7 +58,7 @@ use curve25519::{
 };
 use hashbrown::HashMap;
 use rand_core::{CryptoRng, RngCore};
-use sha2::{digest::Update, Sha512};
+use sha2::{Sha512, digest::Update};
 
 use crate::{Error, VerificationKey, VerificationKeyBytes};
 use ed25519::Signature;

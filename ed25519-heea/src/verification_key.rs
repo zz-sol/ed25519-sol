@@ -18,10 +18,10 @@ use curve25519::{
     scalar::Scalar,
     traits::{HEEADecomposition, IsIdentity},
 };
-use sha2::{digest::Update, Sha512};
+use sha2::{Sha512, digest::Update};
 use zeroize::DefaultIsZeroes;
 
-use ed25519::{signature::Verifier, Signature};
+use ed25519::{Signature, signature::Verifier};
 
 #[cfg(feature = "pkcs8")]
 use pkcs8::der::asn1::BitStringRef;
@@ -49,7 +49,7 @@ pub const VERIFICATION_KEY_LENGTH: usize = 32;
 /// ```
 /// use core::convert::TryFrom;
 /// # use rand::thread_rng;
-/// # use ed25519_zebra::*;
+/// # use ed25519_heea::*;
 /// # let msg = b"Zcash";
 /// # let sk = SigningKey::new(thread_rng());
 /// # let sig = sk.sign(msg);

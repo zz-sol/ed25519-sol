@@ -1,13 +1,15 @@
 [package]
-name = "ed25519-zebra"
-# Refer to DEVELOPERS.md for guidance on making new releases.
-version = "4.2.0"
+name = "ed25519-heea"
+version = "0.1.0"
 rust-version = "1.85.0"
-authors = ["Henry de Valence <hdevalence@hdevalence.ca>", "Zcash Foundation <zebra@zfnd.org>"]
+authors = [
+    "Henry de Valence <hdevalence@hdevalence.ca>",
+    "Zcash Foundation <zebra@zfnd.org>",
+    "Anza Cryptography Team",
+]
 license = "MIT OR Apache-2.0"
-edition = "2018"
-repository = "https://github.com/ZcashFoundation/ed25519-zebra"
-description = "Zcash-flavored Ed25519 for use in Zebra."
+edition = "2024"
+description = "ZIP-215-compliant Ed25519 with HEEA-accelerated verification (forked from ed25519-zebra)"
 resolver = "2"
 include = [
     "/src",
@@ -23,11 +25,9 @@ include = [
 features = ["nightly"]
 
 [dependencies]
-# "digest" (pre-1.0.0) is exempt from SemVer but breaking changes will bump minor versions
-# (see https://github.com/dalek-cryptography/curve25519/tree/main/curve25519#stable)
-# (see https://github.com/dalek-cryptography/curve25519/tree/main/curve25519#public-api-semver-exemptions)
-# so only allow patch changes inside known compatible range
-curve25519 = { version = "5.0.0-pre.2",  default-features = false, features = ["digest", "zeroize", "precomputed-tables"] }
+# Keep the dependency key as "curve25519" so that all existing `use curve25519::…`
+# references in source files remain valid; the actual package is curve25519-sol.
+curve25519 = { path = "../curve25519", package = "curve25519-sol", default-features = false, features = ["digest", "zeroize", "precomputed-tables"] }
 der = { version = "0.7.9", optional = true }
 ed25519 = { version = "2.2.3", default-features = false }
 hashbrown = { version = "0.16", optional = true }

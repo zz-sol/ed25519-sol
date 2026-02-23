@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 #![cfg(feature = "std")]
 
-use color_eyre::{eyre::eyre, Report};
+use color_eyre::{Report, eyre::eyre};
 use curve25519::edwards::{CompressedEdwardsY, EdwardsPoint};
-use ed25519_zebra as ed25519_zebra_zip215;
+use ed25519_heea as ed25519_heea_zip215;
 
 use core::convert::TryFrom;
 
@@ -58,7 +58,7 @@ impl TestCase {
     }
 
     fn check_zip215(&self) -> Result<(), Report> {
-        use ed25519_zebra_zip215::{Signature, VerificationKey};
+        use ed25519_heea_zip215::{Signature, VerificationKey};
         let sig = Signature::from(self.sig_bytes);
         VerificationKey::try_from(self.vk_bytes).and_then(|vk| vk.verify(&sig, b"Zcash"))?;
         Ok(())

@@ -6,7 +6,7 @@
 #![cfg(feature = "serde")]
 
 use ed25519::Signature;
-use ed25519_zebra::*;
+use ed25519_heea::*;
 
 fn rfc8032_test_case(sk_bytes: Vec<u8>, pk_bytes: Vec<u8>, sig_bytes: Vec<u8>, msg: Vec<u8>) {
     let sk: SigningKey = bincode::deserialize(&sk_bytes).expect("sk should deserialize");

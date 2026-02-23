@@ -391,35 +391,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "curve25519"
-version = "5.0.0-pre.4"
-dependencies = [
- "bincode",
- "cfg-if",
- "cpufeatures",
- "criterion 0.5.1",
- "curve25519-derive",
- "digest 0.11.0-rc.4",
- "hex",
- "proptest",
- "rand 0.10.0-rc.6",
- "rand_core 0.10.0-rc-3",
- "rustc_version",
- "rustcrypto-ff",
- "rustcrypto-group",
- "serde",
- "sha2 0.11.0-rc.3",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "curve25519-cuda"
+name = "curve25519-cuda-sol"
 version = "0.1.0"
 dependencies = [
  "cc",
  "criterion 0.5.1",
- "curve25519",
+ "curve25519-sol",
  "rand 0.8.5",
  "rand_chacha 0.3.1",
  "rand_core 0.6.4",
@@ -441,12 +418,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "curve25519-derive"
-version = "0.1.1"
+name = "curve25519-derive-sol"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.111",
+]
+
+[[package]]
+name = "curve25519-sol"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "cfg-if",
+ "cpufeatures",
+ "criterion 0.5.1",
+ "curve25519-derive-sol",
+ "digest 0.11.0-rc.4",
+ "hex",
+ "proptest",
+ "rand 0.10.0-rc.6",
+ "rand_core 0.10.0-rc-3",
+ "rustc_version",
+ "rustcrypto-ff",
+ "rustcrypto-group",
+ "serde",
+ "sha2 0.11.0-rc.3",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -491,6 +491,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ed25519-heea"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "color-eyre",
+ "criterion 0.7.0",
+ "curve25519-sol",
+ "der",
+ "ed25519",
+ "ed25519-zebra",
+ "hashbrown",
+ "hex",
+ "once_cell",
+ "pkcs8",
+ "rand 0.8.5",
+ "rand_core 0.6.4",
+ "serde",
+ "sha2 0.11.0-rc.3",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "ed25519-zebra"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -502,29 +525,6 @@ dependencies = [
  "serde",
  "sha2 0.9.9",
  "thiserror",
-]
-
-[[package]]
-name = "ed25519-zebra"
-version = "4.2.0"
-dependencies = [
- "bincode",
- "color-eyre",
- "criterion 0.7.0",
- "curve25519",
- "der",
- "ed25519",
- "ed25519-zebra 1.0.1",
- "hashbrown",
- "hex",
- "once_cell",
- "pkcs8",
- "rand 0.8.5",
- "rand_core 0.6.4",
- "serde",
- "sha2 0.11.0-rc.3",
- "subtle",
- "zeroize",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 #[cfg(any(feature = "pem", feature = "pkcs8"))]
-use ed25519_zebra::*;
+use ed25519_heea::*;
 
 #[cfg(feature = "pkcs8")]
 use pkcs8::{DecodePrivateKey, DecodePublicKey};

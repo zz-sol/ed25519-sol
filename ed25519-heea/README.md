@@ -20,13 +20,13 @@ Both methods accept the same arguments and produce identical results — `verify
 The HEEA method (from the TCHES 2025 paper _"Accelerating EdDSA Signature Verification with
 Faster Scalar Size Halving"_) transforms the standard 2-point MSM:
 
-```
+```text
 [8][s]B = [8]R + [8][h]A     (standard)
 ```
 
 into a 4-point MSM over half-size (~128-bit) scalars:
 
-```
+```text
 τs_lo·B + τs_hi·(2¹²⁸·B) = τ·R + ρ·A     (HEEA)
 ```
 
@@ -57,15 +57,15 @@ See [README_zebra.md](README_zebra.md) and [ZIP 215] for full details.
 
 ```toml
 [dependencies]
-ed25519-heea = { git = "https://github.com/your-org/ed25519-sol" }
+ed25519-heea = { git = "https://github.com/zz-sol/ed25519-sol", package = "ed25519-heea" }
 ```
 
 ### Example
 
-```rust
+```rust,no_run
 use core::convert::TryFrom;
 use rand::thread_rng;
-use ed25519_zebra::{SigningKey, VerificationKey};
+use ed25519_heea::{SigningKey, VerificationKey};
 
 let msg = b"curve25519-sol";
 
@@ -86,10 +86,10 @@ vk.verify_heea(&sig, msg).expect("valid signature");
 Batch verification is unchanged from ed25519-zebra and uses a randomised linear combination to
 check multiple signatures in one pass:
 
-```rust
+```rust,ignore
 #[cfg(feature = "alloc")]
 {
-    use ed25519_zebra::batch;
+    use ed25519_heea::batch;
 
     let mut verifier = batch::Verifier::new();
     for (vk_bytes, sig, msg) in items {

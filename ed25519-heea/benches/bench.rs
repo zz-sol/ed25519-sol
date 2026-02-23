@@ -1,7 +1,7 @@
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 
 use core::convert::TryFrom;
-use ed25519_zebra::*;
+use ed25519_heea::*;
 use rand::thread_rng;
 
 fn sigs_with_distinct_pubkeys() -> impl Iterator<Item = (VerificationKeyBytes, Signature)> {
@@ -76,7 +76,7 @@ fn bench_batch_verify(c: &mut Criterion) {
 fn bench_single_verify(c: &mut Criterion) {
     let mut group = c.benchmark_group("Single Verification");
 
-    group.bench_function("ed25519_zebra", |b| {
+    group.bench_function("ed25519_heea", |b| {
         let sk = SigningKey::new(thread_rng());
         let vk = VerificationKey::from(&sk);
         let sig = sk.sign(b"");
