@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # ── Linux x86_64 ─────────────────────────────────────────────────────────────
+  # AVX2 is auto-detected at runtime via cpufeatures on GitHub's ubuntu runners.
+  # A second pass with RUSTFLAGS=+avx2 also compiles and tests the vector backend
+  # with the AVX2 code path forced at compile time.
+  test-avx2:
+    name: Test · Linux x86_64 (AVX2 backend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo test --release (AVX2 auto-detected at runtime)
+        run: cargo test --release --workspace --exclude curve25519-cuda-sol
+
+      - name: cargo test --release (AVX2 forced at compile time)
+        run: cargo test --release --workspace --exclude curve25519-cuda-sol
+        env:
+          RUSTFLAGS: "-C target-feature=+avx2"
+
+  # ── macOS Apple Silicon (aarch64) ─────────────────────────────────────────────
+  # No AVX2 on ARM; the serial backend is always selected.
+  test-macos:
+    name: Test · macOS ARM (serial backend)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo test --release (serial backend)
+        # curve25519-cuda requires nvcc; exclude it on all non-CUDA runners.
+        run: cargo test --release --workspace --exclude curve25519-cuda-sol
