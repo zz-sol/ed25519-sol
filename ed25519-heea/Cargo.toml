@@ -77,9 +77,3 @@ name = "heea"
 [[bench]]
 name = "bench"
 harness = false
-
-
-[patch.crates-io]
-# Use modified curve25519 with HEEA implementation
-# TODO: Remove this patch when the PR is merged and published
-curve25519 = { git = "https://github.com/zz-sol/curve25519.git", branch = "zz/impl_ches25" }

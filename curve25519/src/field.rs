@@ -178,15 +178,6 @@ impl FieldElement {
     /// Given a slice of pub(crate)lic `FieldElements`, replace each with its inverse.
     ///
     /// When an input `FieldElement` is zero, its value is unchanged.
-    pub(crate) fn invert_batch<const N: usize>(inputs: &mut [FieldElement; N]) {
-        let mut scratch = [FieldElement::ONE; N];
-
-        Self::internal_invert_batch(inputs, &mut scratch);
-    }
-
-    /// Given a slice of pub(crate)lic `FieldElements`, replace each with its inverse.
-    ///
-    /// When an input `FieldElement` is zero, its value is unchanged.
     #[cfg(feature = "alloc")]
     pub(crate) fn invert_batch_alloc(inputs: &mut [FieldElement]) {
         let n = inputs.len();

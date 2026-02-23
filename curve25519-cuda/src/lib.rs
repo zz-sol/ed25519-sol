@@ -1,6 +1,7 @@
 use core::ffi::c_char;
 use curve25519::scalar::Scalar;
 use curve25519::short_weierstrass::SwPoint;
+#[cfg(curve25519_cuda)]
 use std::ffi::CStr;
 
 /// Affine point layout compatible with SPPARK `affine_t` (host-side).
@@ -96,6 +97,7 @@ pub fn scalar_to_sppark_scalar_bytes(scalar: &Scalar) -> SpparkScalarBytes {
     }
 }
 
+#[cfg(curve25519_cuda)]
 unsafe extern "C" {
     pub fn mult_pippenger_curve25519_bytes_affine(
         out: *mut SpparkAffineBytes,
@@ -163,38 +165,47 @@ pub fn msm_curve25519_gpu_bytes(
         return Err("length mismatch".to_string());
     }
 
-    let point_bytes: Vec<SpparkAffineBytes> =
-        points.iter().map(sw_point_to_sppark_affine_bytes).collect();
-    let scalar_bytes: Vec<SpparkScalarBytes> =
-        scalars.iter().map(scalar_to_sppark_scalar_bytes).collect();
-
-    let mut out = SpparkAffineBytes {
-        x: [0u8; 32],
-        y: [0u8; 32],
-    };
-
-    let err = unsafe {
-        mult_pippenger_curve25519_bytes_affine(
-            &mut out as *mut _,
-            point_bytes.as_ptr(),
-            point_bytes.len(),
-            scalar_bytes.as_ptr(),
-        )
-    };
-
-    if err.code != 0 {
-        let message = if !err.str.is_null() {
-            unsafe { CStr::from_ptr(err.str) }
-                .to_str()
-                .unwrap_or("sppark error")
-                .to_string()
-        } else {
-            format!("sppark error code {}", err.code)
-        };
-        return Err(message);
+    #[cfg(not(curve25519_cuda))]
+    {
+        let _ = (points, scalars);
+        Err("CUDA backend not available".to_string())
     }
 
-    Ok(out)
+    #[cfg(curve25519_cuda)]
+    {
+        let point_bytes: Vec<SpparkAffineBytes> =
+            points.iter().map(sw_point_to_sppark_affine_bytes).collect();
+        let scalar_bytes: Vec<SpparkScalarBytes> =
+            scalars.iter().map(scalar_to_sppark_scalar_bytes).collect();
+
+        let mut out = SpparkAffineBytes {
+            x: [0u8; 32],
+            y: [0u8; 32],
+        };
+
+        let err = unsafe {
+            mult_pippenger_curve25519_bytes_affine(
+                &mut out as *mut _,
+                point_bytes.as_ptr(),
+                point_bytes.len(),
+                scalar_bytes.as_ptr(),
+            )
+        };
+
+        if err.code != 0 {
+            let message = if !err.str.is_null() {
+                unsafe { CStr::from_ptr(err.str) }
+                    .to_str()
+                    .unwrap_or("sppark error")
+                    .to_string()
+            } else {
+                format!("sppark error code {}", err.code)
+            };
+            return Err(message);
+        }
+
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

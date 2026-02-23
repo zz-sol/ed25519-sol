@@ -1811,7 +1811,7 @@ impl CofactorGroup for EdwardsPoint {
 mod test {
     use super::*;
 
-    use rand::TryRngCore;
+    use rand::Rng;
 
     #[cfg(feature = "alloc")]
     use alloc::vec::Vec;
@@ -2100,13 +2100,13 @@ mod test {
     /// Check that mul_base_clamped and mul_clamped agree
     #[test]
     fn mul_base_clamped() {
-        let mut csprng = rand::rngs::OsRng;
+        let mut csprng = rand::rng();
 
         // Make a random curve point in the curve. Give it torsion to make things interesting.
         #[cfg(feature = "precomputed-tables")]
         let random_point = {
             let mut b = [0u8; 32];
-            csprng.try_fill_bytes(&mut b).unwrap();
+            csprng.fill(&mut b);
             EdwardsPoint::mul_base_clamped(b) + constants::EIGHT_TORSION[1]
         };
         // Make a basepoint table from the random point. We'll use this with mul_base_clamped
@@ -2132,7 +2132,7 @@ mod test {
         for _ in 0..100 {
             // This will be reduced mod l with probability l / 2^256 ≈ 6.25%
             let mut a_bytes = [0u8; 32];
-            csprng.try_fill_bytes(&mut a_bytes).unwrap();
+            csprng.fill(&mut a_bytes);
 
             assert_eq!(
                 EdwardsPoint::mul_base_clamped(a_bytes),

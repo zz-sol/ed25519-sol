@@ -220,6 +220,7 @@ mod tests {
     use super::{sw_a, sw_b};
     use crate::constants;
     use crate::scalar::Scalar;
+    use rand::Rng;
 
     fn sw_scalar_mul(point: &SwPoint, scalar: &Scalar) -> SwPoint {
         let mut acc = SwPoint::Identity;
@@ -237,13 +238,19 @@ mod tests {
         acc
     }
 
+    fn random_scalar<R: Rng + ?Sized>(rng: &mut R) -> Scalar {
+        let mut wide = [0u8; 64];
+        rng.fill(&mut wide);
+        Scalar::from_bytes_mod_order_wide(&wide)
+    }
+
     #[test]
     fn sw_round_trip_add_matches_edwards() {
         let mut rng = rand::rng();
 
         for _ in 0..32 {
-            let a = Scalar::random(&mut rng);
-            let b = Scalar::random(&mut rng);
+            let a = random_scalar(&mut rng);
+            let b = random_scalar(&mut rng);
             let p = constants::ED25519_BASEPOINT_POINT * a;
             let q = constants::ED25519_BASEPOINT_POINT * b;
 
@@ -269,8 +276,8 @@ mod tests {
         let mut rng = rand::rng();
 
         for _ in 0..32 {
-            let s = Scalar::random(&mut rng);
-            let t = Scalar::random(&mut rng);
+            let s = random_scalar(&mut rng);
+            let t = random_scalar(&mut rng);
             let p = constants::ED25519_BASEPOINT_POINT * s;
 
             let ed_result = p * t;
@@ -288,9 +295,9 @@ mod tests {
         let mut rng = rand::rng();
 
         for _ in 0..32 {
-            let a = Scalar::random(&mut rng);
-            let b = Scalar::random(&mut rng);
-            let c = Scalar::random(&mut rng);
+            let a = random_scalar(&mut rng);
+            let b = random_scalar(&mut rng);
+            let c = random_scalar(&mut rng);
 
             let p = SwPoint::from_edwards(&(constants::ED25519_BASEPOINT_POINT * a));
             let q = SwPoint::from_edwards(&(constants::ED25519_BASEPOINT_POINT * b));
@@ -311,8 +318,8 @@ mod tests {
         let base = SwPoint::from_edwards(&constants::ED25519_BASEPOINT_POINT);
 
         for _ in 0..32 {
-            let a = Scalar::random(&mut rng);
-            let b = Scalar::random(&mut rng);
+            let a = random_scalar(&mut rng);
+            let b = random_scalar(&mut rng);
             let ab = a * b;
 
             let left = sw_scalar_mul(&base, &ab);

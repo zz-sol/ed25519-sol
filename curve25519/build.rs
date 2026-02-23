@@ -15,9 +15,7 @@ fn main() {
         println!("cargo:rustc-cfg=allow_unused_unsafe");
     }
 
-    if target_arch != "x86_64" {
-        println!("cargo:warning=Non-x86_64 host detected; optimized SIMD path will be unavailable");
-    }
+    let _ = target_arch;
 
     println!("cargo:rustc-cfg=curve25519_bits=\"64\"");
     println!("cargo:rustc-cfg=curve25519_backend=\"simd\"");

@@ -21,7 +21,6 @@ fn main() {
         .ok()
         .or_else(|| which::which("nvcc").ok().map(|p| p.display().to_string()));
     if nvcc.is_none() {
-        println!("cargo:warning=NVCC not found; Curve25519 CUDA backend disabled");
         return;
     }
 

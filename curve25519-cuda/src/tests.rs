@@ -1,4 +1,3 @@
-
 use super::{
     msm_curve25519, scalar_to_sppark_scalar, scalar_to_sppark_scalar_bytes,
     sw_point_to_sppark_affine, sw_point_to_sppark_affine_bytes,
@@ -6,6 +5,7 @@ use super::{
 use curve25519::edwards::EdwardsPoint;
 use curve25519::scalar::Scalar;
 use curve25519::short_weierstrass::SwPoint;
+#[cfg(curve25519_cuda)]
 use rayon::prelude::*;
 
 fn cpu_expected(points: &[SwPoint], scalars: &[Scalar]) -> SwPoint {
@@ -16,10 +16,6 @@ fn cpu_expected(points: &[SwPoint], scalars: &[Scalar]) -> SwPoint {
     }
     let out = EdwardsPoint::vartime_multiscalar_mul(scalars, &ed_points);
     SwPoint::from_edwards(&out)
-}
-
-fn require_cuda() {
-    assert!(cfg!(curve25519_cuda), "CUDA backend not available");
 }
 
 #[test]
@@ -97,6 +93,7 @@ fn msm_curve25519_infinity_points() {
     assert_eq!(out, expected);
 }
 
+#[cfg(curve25519_cuda)]
 fn edwards_msm(
     points: &[curve25519::edwards::EdwardsPoint],
     scalars: &[Scalar],
@@ -110,6 +107,7 @@ fn edwards_msm(
     acc
 }
 
+#[cfg(curve25519_cuda)]
 fn splitmix64(state: &mut u64) -> u64 {
     let mut z = {
         *state = state.wrapping_add(0x9e3779b97f4a7c15);
@@ -120,6 +118,7 @@ fn splitmix64(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
+#[cfg(curve25519_cuda)]
 fn bytes_from_seed(seed: u64) -> [u8; 32] {
     let mut state = seed;
     let mut out = [0u8; 32];
@@ -130,6 +129,7 @@ fn bytes_from_seed(seed: u64) -> [u8; 32] {
     out
 }
 
+#[cfg(curve25519_cuda)]
 fn negate_field_bytes(y: [u8; 32]) -> [u8; 32] {
     if y == [0u8; 32] {
         return y;
@@ -156,6 +156,7 @@ fn negate_field_bytes(y: [u8; 32]) -> [u8; 32] {
     out
 }
 
+#[cfg(curve25519_cuda)]
 fn affine_bytes_match(out: &crate::SpparkAffineBytes, expected: &crate::SpparkAffineBytes) -> bool {
     if out.x != expected.x {
         return false;
@@ -167,11 +168,10 @@ fn affine_bytes_match(out: &crate::SpparkAffineBytes, expected: &crate::SpparkAf
 }
 
 #[test]
+#[cfg(curve25519_cuda)]
 fn cuda_msm_matches_cpu() {
     use super::msm_curve25519_gpu_bytes;
     use curve25519::constants;
-
-    require_cuda();
 
     let p_ed = constants::ED25519_BASEPOINT_POINT;
     let p = SwPoint::from_edwards(&p_ed);
@@ -190,11 +190,10 @@ fn cuda_msm_matches_cpu() {
 }
 
 #[test]
+#[cfg(curve25519_cuda)]
 fn cuda_single_scalar_mul() {
     use super::msm_curve25519_gpu_bytes;
     use curve25519::constants;
-
-    require_cuda();
 
     let base_ed = constants::ED25519_BASEPOINT_POINT;
     let base = SwPoint::from_edwards(&base_ed);
@@ -266,11 +265,10 @@ fn cuda_single_scalar_mul() {
 }
 
 #[test]
+#[cfg(curve25519_cuda)]
 fn cuda_msm_randomized_batches() {
     use super::msm_curve25519_gpu_bytes;
     use curve25519::constants;
-
-    require_cuda();
 
     let base = constants::ED25519_BASEPOINT_POINT;
     let sizes = [1usize, 2, 4, 8, 16];
