@@ -1,3 +1,16 @@
+// -*- mode: rust; -*-
+//
+// This file is part of curve25519-sol.
+// Copyright (c) 2025 curve25519-sol contributors
+// See LICENSE for licensing information.
+//
+// This file is new in curve25519-sol and has no upstream equivalent in
+// curve25519-dalek.  It implements the half-extended Euclidean algorithm
+// (HEEA) for scalar decomposition as described in:
+//
+//   "Accelerating EdDSA Signature Verification with Faster Scalar Size
+//   Halving", TCHES 2025.  Algorithm 4 (hEEA_approx_q).
+
 //! Implementation of the paper "Accelerating EdDSA Signature Verification
 //! with Faster Scalar Size Halving" (TCHES 2025).
 //!

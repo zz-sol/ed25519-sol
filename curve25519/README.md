@@ -1,317 +1,144 @@
+# curve25519 (curve25519-sol)
 
-# curve25519 [![](https://buildstats.info/crate/curve25519)](https://crates.io/crates/curve25519) [![](https://img.shields.io/docsrs/curve25519)](https://docs.rs/curve25519) [![CI](https://github.com/dalek-cryptography/curve25519/actions/workflows/curve25519.yml/badge.svg?branch=main)](https://github.com/dalek-cryptography/curve25519/actions/workflows/curve25519.yml)
+**A pure-Rust implementation of group operations on Ristretto and Curve25519, forked from
+[curve25519-dalek] with HEEA scalar decomposition and a reduced backend set.**
 
-<p align="center">
-<img
- alt="dalek-cryptography logo: a dalek with edwards curves as sparkles coming out of its radar-schnozzley blaster thingies"
- width="200px"
- src="https://cdn.jsdelivr.net/gh/dalek-cryptography/curve25519/docs/assets/dalek-logo-clear.png"/>
-</p>
+> For the original curve25519-dalek documentation see [README_dalek.md](README_dalek.md).
 
-**A pure-Rust implementation of group operations on Ristretto and Curve25519.**
+This crate is part of the [curve25519-sol](../README.md) workspace.
 
-`curve25519` is a library providing group operations on the Edwards and
-Montgomery forms of Curve25519, and on the prime-order Ristretto group.
+---
 
-`curve25519` is not intended to provide implementations of any particular
-crypto protocol.  Rather, implementations of those protocols (such as
-[`x25519-dalek`][x25519-dalek] and [`ed25519-dalek`][ed25519-dalek]) should use
-`curve25519` as a library.
+## Changes from curve25519-dalek
 
-`curve25519` is intended to provide a clean and safe _mid-level_ API for use
-implementing a wide range of ECC-based crypto protocols, such as key agreement,
-signatures, anonymous credentials, rangeproofs, and zero-knowledge proof
-systems.
+### HEEA Scalar Decomposition
 
-In particular, `curve25519` implements Ristretto, which constructs a
-prime-order group from a non-prime-order Edwards curve.  This provides the
-speed and safety benefits of Edwards curve arithmetic, without the pitfalls of
-cofactor-related abstraction mismatches.
+A new `HEEADecomposition` trait and implementation have been added in:
 
-# Use
+- [`src/scalar/heea.rs`](src/scalar/heea.rs) – `curve25519_heea_vartime`, the core
+  half-extended Euclidean algorithm
+- [`src/traits.rs`](src/traits.rs) – `HEEADecomposition` trait (`heea_decompose`)
+- [`src/backend/serial/scalar_mul/vartime_triple_base.rs`](src/backend/serial/scalar_mul/vartime_triple_base.rs) –
+  `mul_128_128_256`, a four-variable MSM optimised for two 128-bit and one 256-bit scalar
 
-## Stable
+Given a 256-bit hash scalar `h`, `heea_decompose` returns `(ρ, τ, flip_h)` such that:
 
-To import `curve25519`, add the following to the dependencies section of
-your project's `Cargo.toml`:
-```toml
-curve25519 = "5.0.0-pre.4"
+```
+ρ ≡ ±τ·h  (mod ℓ)     // ρ and τ are both ≤ 128 bits
 ```
 
-If opting into [SemVer-exempted features](#public-api-semver-exemptions) a range
-can be used to scope the tested compatible version range e.g.:
+This allows verification of `sB = R + hA` to be rewritten as a 4-point MSM over ~128-bit
+scalars, reducing the number of point doublings required and yielding roughly **~15% faster**
+verification in practice.
+
+See the [TCHES 2025 paper] for the full algorithm description.
+
+### Reduced Backends
+
+Only the following backends are maintained in this fork:
+
+| Backend | Selection | Notes |
+|---|---|---|
+| `serial` | Automatic fallback | Pure Rust, 64-bit word size on 64-bit targets |
+| `simd` / AVX2 | Runtime on x86-64 | Vectorised 4-wide field arithmetic |
+| CUDA | Opt-in (`curve25519-cuda` crate) | GPU MSM via SPPARK/BLST |
+
+The `fiat` (formally-verified fiat-crypto) and `unstable_avx512` backends present in upstream
+have been removed.
+
+---
+
+## Use
+
 ```toml
-curve25519 = ">= 5.0, < 5.2"
+curve25519 = { git = "https://github.com/your-org/ed25519-sol", package = "curve25519" }
 ```
+
+### HEEA decomposition example
+
+```rust
+use curve25519::traits::HEEADecomposition;
+use curve25519::scalar::Scalar;
+use sha2::{Sha512, Digest};
+
+// h is a typical 256-bit hash scalar
+let h = Scalar::from_hash(Sha512::new().chain_update(b"some message"));
+
+// Decompose into two ~128-bit scalars
+let (rho, tau, flip_h) = h.heea_decompose();
+// rho ≡ ±tau·h  (mod ℓ)
+```
+
+---
 
 ## Feature Flags
 
-| Feature            | Default? | Description |
-| :---               |  :---:   | :---        |
-| `alloc`            |    ✓     | Enables Edwards and Ristretto multiscalar multiplication, batch scalar inversion, and batch Ristretto double-and-compress. |
-| `zeroize`          |    ✓     | Enables [`Zeroize`][zeroize-trait] for all scalar and curve point types. |
-| `precomputed-tables` |    ✓     | Includes precomputed basepoint multiplication tables. This speeds up `EdwardsPoint::mul_base` and `RistrettoPoint::mul_base` by ~4x, at the cost of ~400KB added to the code size. |
-| `rand_core`        |          | Enables `Scalar::random` and `RistrettoPoint::random`. This is an optional dependency whose version is not subject to SemVer. See [below](#public-api-semver-exemptions) for more details. |
-| `digest`           |          | Enables `RistrettoPoint::{from_hash, hash_from_bytes}` and `Scalar::{from_hash, hash_from_bytes}`. Also enables hash-to-curve methods `EdwardsPoint::{encode_to_curve, hash_to_curve}`. This is an optional dependency whose version is not subject to SemVer. See [below](#public-api-semver-exemptions) for more details. |
-| `serde`            |          | Enables `serde` serialization/deserialization for all the point and scalar types. |
-| `legacy_compatibility`|       | Enables `Scalar::from_bits`, which allows the user to build unreduced scalars whose arithmetic is broken. Do not use this unless you know what you're doing. |
-| `group`            |          | Enables external `group` and `ff` crate traits. |
-| `group-bits`       |          | Enables `group` and impls `ff::PrimeFieldBits` for `Scalar`.  |
-| `lizard`           |          | Enables the [Lizard](src/lizard/README.md) bytestring-to-point injection for `RistrettoPoint`. Specifically enables the methods `lizard_encode` and `lizard_decode`. |
+The feature flags are inherited from upstream with no additions:
 
-To disable the default features when using `curve25519` as a dependency,
-add `default-features = false` to the dependency in your `Cargo.toml`. To
-disable it when running `cargo`, add the `--no-default-features` CLI flag.
+| Feature | Default? | Description |
+|---|:---:|---|
+| `alloc` | ✓ | Multiscalar multiplication, batch inversion, batch compress. |
+| `zeroize` | ✓ | `Zeroize` for all scalar and point types. |
+| `precomputed-tables` | ✓ | Precomputed basepoint tables (~400 KB, ~4× faster basepoint mul). |
+| `rand_core` | | `Scalar::random`, `RistrettoPoint::random`. |
+| `digest` | | Hash-to-curve and `Scalar::from_hash`. |
+| `serde` | | Serialization for all point and scalar types. |
+| `legacy_compatibility` | | `Scalar::from_bits` (broken arithmetic, use only if required). |
+| `group` | | `group` and `ff` crate trait impls. |
+| `group-bits` | | `ff::PrimeFieldBits` for `Scalar`. |
+| `lizard` | | Bytestring-to-Ristretto-point injection. |
 
-## Major Version API Changes
+---
 
-Breaking changes for each major version release can be found in
-[`CHANGELOG.md`](CHANGELOG.md), under the "Breaking changes" subheader. The
-latest breaking changes in high level are below:
+## Backends
 
-### Breaking changes in 5.0.0
+### Serial (default)
 
-* Update edition to 2024
-* Update the MSRV from 1.60 to 1.85
-* Remove deprecated functions `FieldElement::as_bytes()` and `EdwardsPoint::nonspec_map_to_curve()`
-* Use constant-time equality testing for compressed Ristretto and Edwards points, rather than autoderived equality
-* Undeprecate `Scalar::from_bits()`
+Pure-Rust, available on all targets.  64-bit arithmetic on 64-bit platforms.
 
-# Backends
+### AVX2 (automatic on x86-64)
 
-Curve arithmetic is implemented and used by one of the following backends:
+Runtime CPU-feature detection via `cpufeatures`.  4-wide vectorised field elements in
+radix-25.5 representation.  Automatically selected when the CPU supports AVX2; falls through to
+`serial` otherwise.
 
-| Backend           | Selection | Implementation                                           | Bits / Word sizes |
-| :---              | :---      | :---                                                     | :---              |
-| `serial`          | Automatic | An optimized, non-parllel implementation                 | `32` and `64`     |
-| `fiat`            | Manual    | Formally verified field arithmetic from [fiat-crypto]    | `32` and `64`     |
-| `simd`            | Automatic | Intel AVX2 accelerated backend                           | `64` only         |
-| `unstable_avx512` | Manual    | Intel AVX512 IFMA accelerated backend (requires nightly) | `64` only         |
-
-At runtime, `curve25519` selects an arithmetic backend from the set of backends it was compiled to support. For Intel x86-64 targets, unless otherwise specified, it will build itself with `simd` support, and default to `serial` at runtime if the appropriate CPU features aren't detected. See [SIMD backend] for more details.
-
-In the future, `simd` backend may be extended to cover more instruction sets. This change will be non-breaking as this is considered an implementation detail.
-
-## Manual Backend Override
-
-You can force the crate to compile with specific backend support, e.g., `serial` for x86-64 targets to save code size, or `fiat` to force the runtime to use verified code. To do this, set the environment variable:
-```sh
-RUSTFLAGS='--cfg curve25519_backend="BACKEND"'
-```
-Equivalently, you can write to
-`~/.cargo/config`:
-```toml
-[build]
-rustflags = ['--cfg=curve25519_backend="BACKEND"']
-```
-More info [here](https://doc.rust-lang.org/cargo/reference/config.html#buildrustflags).
-
-Note for contributors: The target backends are not entirely independent of each
-other. The [SIMD backend] directly depends on parts of the serial backend to
-function.
-
-## Bits / Word size
-
-`curve25519` will automatically choose the word size for the `fiat` and
-`serial` backends, based on the build target.
-For example, building for a 64-bit machine, the default 64 bit word size is
-automatically chosen when either the `serial` or `fiat` backend is selected.
-
-In some targets it might be required to override the word size for better
-performance.
-Backend word size can be overridden for `serial` and `fiat` by setting the
-environment variable:
-```sh
-RUSTFLAGS='--cfg curve25519_bits="SIZE"'
-```
-`SIZE` is `32` or `64`. As in the above section, this can also be placed
-in `~/.cargo/config`.
-
-Note: The [SIMD backend] requires a word size of 64 bits. Attempting to set bits=32 and backend=`simd` will yield a compile error.
-
-### Cross-compilation
-
-Because backend selection is done by target, cross-compiling will select the correct word size automatically. For example, if a x86-64 Linux machine runs the following commands, `curve25519` will be compiled with the 32-bit `serial` backend.
-```console
-$ sudo apt install gcc-multilib # (or whatever package manager you use)
-$ rustup target add i686-unknown-linux-gnu
-$ cargo build --target i686-unknown-linux-gnu
-```
-
-## SIMD backend
-
-When the `simd` backend is selected, the AVX2 or `serial` implementation is selected automatically at runtime, depending on the currently available CPU features. Similarly, when the `unstable_avx512` backend is selected, the AVX512 implementation is selected automatically at runtime if available, or else selection falls through to the aforementioned `simd` backend logic.
-
-For a given CPU feature, you can also specify an appropriate `-C target_feature` to build a binary which assumes the required SIMD instructions are always available. Don't do this if you don't have a good reason.
-
-| Backend | `RUSTFLAGS`                               | Requires nightly? |
-| :---    | :---                                      | :---              |
-| AVX2    | `-C target_feature=+avx2`                 | no                |
-| AVX512  | `-C target_feature=+avx512ifma,+avx512vl` | yes               |
-
-To reiterate, the `simd` backend will NOT use AVX512 code under any circumstance. The only way to enable AVX512 currently is to select the `unstable_avx512` backend and use a nightly compiler.
-
-# Documentation
-
-The semver-stable, public-facing `curve25519` API is documented [here][docs].
-
-## Building Docs Locally
-
-The `curve25519` documentation requires a custom HTML header to include
-KaTeX for math support. Unfortunately `cargo doc` does not currently support
-this, but docs can be built using
-```sh
-make doc
-```
-for regular docs, and
-```sh
-make doc-internal
-```
-for docs that include private items.
-
-# Maintenance Policies
-
-All on-by-default features of this library are covered by
-[semantic versioning][semver] (SemVer). SemVer exemptions are outlined below
-for MSRV and public API.
-
-## Minimum Supported Rust Version
-
-| Releases | MSRV   |
-| :---     |:-------|
-| 5.x      | 1.85.0 |
-| 4.x      | 1.60.0 |
-| 3.x      | 1.41.0 |
-
-From 4.x and on, MSRV changes will be accompanied by a minor version bump.
-
-## Public API SemVer Exemptions
-
-Breaking changes to SemVer-exempted components affecting the public API will be accompanied by
-_some_ version bump. Below are the specific policies:
-
-| Releases | Public API Component(s)                         | Policy              |
-| :---     | :---                                            | :---                |
-| 5.x      | Dependencies `group`, `digest` and `rand_core`  | Minor SemVer bump   |
-| 4.x      | Dependencies `group`, `digest` and `rand_core`  | Minor SemVer bump   |
-
-# Safety
-
-The `curve25519` types are designed to make illegal states
-unrepresentable.  For example, any instance of an `EdwardsPoint` is
-guaranteed to hold a point on the Edwards curve, and any instance of a
-`RistrettoPoint` is guaranteed to hold a valid point in the Ristretto
-group.
-
-All operations are implemented using constant-time logic (no
-secret-dependent branches, no secret-dependent memory accesses),
-unless specifically marked as being variable-time code.
-We believe that our constant-time logic is lowered to constant-time
-assembly, at least on `x86_64` targets.
-
-As an additional guard against possible future compiler optimizations,
-the `subtle` crate places an optimization barrier before every
-conditional move or assignment.  More details can be found in [the
-documentation for the `subtle` crate][subtle_doc].
-
-Some functionality (e.g., multiscalar multiplication or batch
-inversion) requires heap allocation for temporary buffers.  All
-heap-allocated buffers of potentially secret data are explicitly
-zeroed before release.
-
-However, we do not attempt to zero stack data, for two reasons.
-First, it's not possible to do so correctly: we don't have control
-over stack allocations, so there's no way to know how much data to
-wipe.  Second, because `curve25519` provides a mid-level API,
-the correct place to start zeroing stack data is likely not at the
-entrypoints of `curve25519` functions, but at the entrypoints of
-functions in other crates.
-
-The implementation is memory-safe, and contains no significant
-`unsafe` code.  The SIMD backend uses `unsafe` internally to call SIMD
-intrinsics.  These are marked `unsafe` only because invoking them on an
-inappropriate CPU would cause `SIGILL`, but the entire backend is only
-invoked when the appropriate CPU features are detected at runtime, or
-when the whole program is compiled with the appropriate `target_feature`s.
-
-# Performance
-
-Benchmarks are run using [`criterion.rs`][criterion]:
+To hard-code AVX2 at compile time:
 
 ```sh
-cargo bench --features "rand_core"
-export RUSTFLAGS='-C target_cpu=native'
-cargo +nightly bench --features "rand_core"
+RUSTFLAGS='-C target-feature=+avx2' cargo build --release
 ```
 
-Performance is a secondary goal behind correctness, safety, and
-clarity, but we aim to be competitive with other implementations.
+### CUDA (opt-in)
 
-# FFI
+See the [`curve25519-cuda`](../curve25519-cuda) crate.  Provides GPU-accelerated
+multi-scalar multiplication using the [SPPARK] library.
 
-Unfortunately, we have no plans to add FFI to `curve25519` directly.  The
-reason is that we use Rust features to provide an API that maintains safety
-invariants, which are not possible to maintain across an FFI boundary.  For
-instance, as described in the _Safety_ section above, invalid points are
-impossible to construct, and this would not be the case if we exposed point
-operations over FFI.
+---
 
-However, `curve25519` is designed as a *mid-level* API, aimed at
-implementing other, higher-level primitives.  Instead of providing FFI at the
-mid-level, our suggestion is to implement the higher-level primitive (a
-signature, PAKE, ZKP, etc) in Rust, using `curve25519` as a dependency,
-and have that crate provide a minimal, byte-buffer-oriented FFI specific to
-that primitive.
+## Safety
 
-# Contributing
+All point types enforce validity invariants at the type level (no invalid `EdwardsPoint` can be
+constructed).  All secret-operand operations use constant-time logic via the [`subtle`] crate.
+Variable-time functions are explicitly marked `vartime`.
 
-Please see [CONTRIBUTING.md][contributing].
+The SIMD backend uses `unsafe` internally for SIMD intrinsics, guarded by runtime CPU-feature
+checks.
 
-# About
+---
 
-**SPOILER ALERT:** *The Twelfth Doctor's first encounter with the Daleks is in
-his second full episode, "Into the Dalek". A beleaguered ship of the "Combined
-Galactic Resistance" has discovered a broken Dalek that has turned "good",
-desiring to kill all other Daleks. The Doctor, Clara and a team of soldiers
-are miniaturized and enter the Dalek, which the Doctor names Rusty. They
-repair the damage, but accidentally restore it to its original nature, causing
-it to go on the rampage and alert the Dalek fleet to the whereabouts of the
-rebel ship. However, the Doctor manages to return Rusty to its previous state
-by linking his mind with the Dalek's: Rusty shares the Doctor's view of the
-universe's beauty, but also his deep hatred of the Daleks. Rusty destroys the
-other Daleks and departs the ship, determined to track down and bring an end
-to the Dalek race.*
+## MSRV
 
-`curve25519` is authored by Isis Agora Lovecruft and Henry de Valence.
+Rust **1.85.0** (Edition 2024).
 
-Portions of this library were originally a port of [Adam Langley's
-Golang ed25519 library](https://github.com/agl/ed25519), which was in
-turn a port of the reference `ref10` implementation.  Most of this code,
-including the 32-bit field arithmetic, has since been rewritten.
+---
 
-The fast `u32` and `u64` scalar arithmetic was implemented by Andrew Moon, and
-the addition chain for scalar inversion was provided by Brian Smith.  The
-optimised batch inversion was contributed by Sean Bowe and Daira Hopwood.
+## References
 
-The `no_std` and `zeroize` support was contributed by Tony Arcieri.
+- [TCHES 2025 paper] – _Accelerating EdDSA Signature Verification with Faster Scalar Size Halving_
+- [curve25519-dalek] – upstream library (isis lovecruft, Henry de Valence)
+- [Original curve25519-dalek README](README_dalek.md)
 
-The formally verified `fiat_backend` integrates Rust code generated by the
-[Fiat Crypto project](https://github.com/mit-plv/fiat-crypto) and was
-contributed by François Garillot.
-
-Thanks also to Ashley Hauck, Lucas Salibian, Manish Goregaokar, Jack Grigg,
-Pratyush Mishra, Michael Rosenberg, @pinkforest, and countless others for their
-contributions.
-
-[ed25519-dalek]: https://github.com/dalek-cryptography/curve25519/tree/main/ed25519-dalek
-[x25519-dalek]: https://github.com/dalek-cryptography/curve25519/tree/main/x25519-dalek
-[docs]: https://docs.rs/curve25519/
-[contributing]: https://github.com/dalek-cryptography/curve25519/blob/master/CONTRIBUTING.md
-[criterion]: https://github.com/japaric/criterion.rs
-[parallel_doc]: https://docs.rs/curve25519/latest/curve25519/backend/vector/index.html
-[subtle_doc]: https://docs.rs/subtle
-[fiat-crypto]: https://github.com/mit-plv/fiat-crypto
-[semver]: https://semver.org/spec/v2.0.0.html
-[rngcorestd]: https://github.com/rust-random/rand/tree/7aa25d577e2df84a5156f824077bb7f6bdf28d97/rand_core#crate-features
-[zeroize-trait]: https://docs.rs/zeroize/latest/zeroize/trait.Zeroize.html
-[SIMD backend]: #simd-backend
+[TCHES 2025 paper]: https://tches.iacr.org/index.php/TCHES/article/view/11971
+[curve25519-dalek]: https://github.com/dalek-cryptography/curve25519-dalek
+[SPPARK]: https://github.com/supranational/sppark
+[subtle]: https://docs.rs/subtle

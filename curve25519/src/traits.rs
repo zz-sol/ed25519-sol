@@ -1,13 +1,19 @@
 // -*- mode: rust; -*-
 //
-// This file is part of curve25519-dalek.
-// Copyright (c) 2016-2021 isis lovecruft
-// Copyright (c) 2016-2019 Henry de Valence
+// This file is part of curve25519-dalek / curve25519-sol.
+// Original curve25519-dalek code:
+//   Copyright (c) 2016-2021 isis lovecruft
+//   Copyright (c) 2016-2019 Henry de Valence
+// Additions for curve25519-sol:
+//   Copyright (c) 2025 curve25519-sol contributors
 // See LICENSE for licensing information.
 //
-// Authors:
+// Original authors:
 // - isis agora lovecruft <isis@patternsinthevoid.net>
 // - Henry de Valence <hdevalence@hdevalence.ca>
+//
+// Additions in curve25519-sol:
+// - `HEEADecomposition` trait for half-extended Euclidean scalar decomposition.
 
 //! Module for common traits.
 

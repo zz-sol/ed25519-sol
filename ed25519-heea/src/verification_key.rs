@@ -1,3 +1,17 @@
+// -*- mode: rust; -*-
+//
+// This file is part of ed25519-heea, a fork of ed25519-zebra.
+// Original ed25519-zebra code: Copyright (c) Zcash Foundation contributors
+// Modifications for HEEA: Copyright (c) 2025 curve25519-sol contributors
+// See LICENSE-APACHE and LICENSE-MIT for licensing information.
+//
+// Modifications from ed25519-zebra:
+// - Added `verify_heea`, an accelerated verification path using the HEEA
+//   scalar decomposition from curve25519-sol's `HEEADecomposition` trait.
+//   See "Accelerating EdDSA Signature Verification with Faster Scalar Size
+//   Halving" (TCHES 2025) for the algorithm.
+// - `verify` and all ZIP-215 consensus logic are unchanged from ed25519-zebra.
+
 use core::convert::{TryFrom, TryInto};
 use curve25519::{
     edwards::{CompressedEdwardsY, EdwardsPoint},

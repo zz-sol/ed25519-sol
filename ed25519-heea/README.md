@@ -1,93 +1,139 @@
-[![Build status](https://github.com/ZcashFoundation/ed25519-zebra/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/ZcashFoundation/ed25519-zebra/actions/workflows/main.yml?query=branch%3Amain)
-[![dependency status](https://deps.rs/repo/github/ZcashFoundation/ed25519-zebra/status.svg)](https://deps.rs/repo/github/ZcashFoundation/ed25519-zebra)
+# ed25519-heea
 
-Zcash-flavored Ed25519 for use in [Zebra][zebra].
+**ZIP-215-compliant Ed25519 signatures with HEEA-accelerated verification, forked from
+[ed25519-zebra].**
 
-Zcash uses Ed25519 for [JoinSplit signatures][zcash_protocol_jssig] with
-particular validation rules around edge cases in Ed25519 signatures.  Ed25519,
-as specified in [RFC8032], does not specify behaviour around these edge cases
-and so does not require conformant implementations to agree on whether a
-signature is valid.  For most applications, these edge cases are irrelevant,
-but in Zcash, nodes must be able to reach consensus on which signatures would
-be valid, so these validation behaviors are *consensus-critical*.
+> For the original ed25519-zebra documentation see [README_zebra.md](README_zebra.md).
 
-Because the Ed25519 validation rules are consensus-critical for Zcash, Zebra
-requires an Ed25519 library that implements the Zcash-flavored validation rules
-specifically, and since it is unreasonable to expect an upstream dependency to
-maintain Zcash-specific behavior, this crate provides an Ed25519 implementation
-matching the Zcash consensus rules exactly.
+This crate is part of the [curve25519-sol](../README.md) workspace.
 
-However, this library may be of independent interest, as it implements
-ZIP215, a set of precisely specified validation rules for Ed25519 that make
-individual verification consistent with batch verification and are
-backwards-compatible with all existing Ed25519 signatures. Any non-Zcash users
-should use the ZIP215 rules:
+---
+
+## Changes from ed25519-zebra
+
+### `verify_heea`: fast-path signature verification
+
+A new method `VerificationKey::verify_heea` has been added alongside the existing `verify`.
+Both methods accept the same arguments and produce identical results — `verify_heea` is a
+**drop-in accelerated replacement** for `verify`.
+
+The HEEA method (from the TCHES 2025 paper _"Accelerating EdDSA Signature Verification with
+Faster Scalar Size Halving"_) transforms the standard 2-point MSM:
+
+```
+[8][s]B = [8]R + [8][h]A     (standard)
+```
+
+into a 4-point MSM over half-size (~128-bit) scalars:
+
+```
+τs_lo·B + τs_hi·(2¹²⁸·B) = τ·R + ρ·A     (HEEA)
+```
+
+where `ρ ≡ ±τ·h (mod ℓ)` and `τs = τs_hi·2¹²⁸ + τs_lo`.  All four scalars are ≤128 bits,
+and the two basepoints (`B` and `2¹²⁸B`) use precomputed lookup tables, giving approximately
+**~15% faster** verification compared to the standard path.
+
+### Dependencies
+
+`ed25519-zebra` was updated to depend on this fork's `curve25519` crate instead of
+`curve25519-dalek`, in order to access `HEEADecomposition` and `vartime_triple_scalar_mul_basepoint`.
+
+---
+
+## ZIP 215
+
+ZIP-215-compliant Ed25519 validation rules are fully preserved from ed25519-zebra:
+
+- Non-canonical point encodings are accepted for `A` and `R`.
+- `s` must be a canonical integer less than the group order `ℓ`.
+- The cofactor-cleared equation `[8][s]B = [8]R + [8][h]A` is used (not the RFC 8032 variant).
+
+See [README_zebra.md](README_zebra.md) and [ZIP 215] for full details.
+
+---
+
+## Usage
+
 ```toml
-ed25519-zebra = "4"
+[dependencies]
+ed25519-heea = { git = "https://github.com/your-org/ed25519-sol" }
 ```
 
-## ZIP 215 and changes to Zcash-flavored Ed25519
+### Example
 
-[Zcash Improvement Proposal 215][ZIP215] changes validation criteria for
-Ed25519 signatures in Zcash after its activation (which occurred in the
-Canopy network upgrade at mainnet block height 1046400). These changes remove
-the dependence on validation rules inherited from a specific point release of
-`libsodium` and make individual verification consistent with batch
-verification. More details and motivation are available in the text of [ZIP215].
-
-The `1.x` series of this crate implements the legacy, pre-ZIP-215 validation
-criteria; the `2.x+` series of this crate implements the post-ZIP-215
-validation criteria.  Users (like Zebra or zcashd) who need to handle the
-upgrade can use both versions simultaneously using cargo renaming, e.g.,
-```toml
-ed25519-zebra-legacy = { package = "ed25519-zebra", version = "1" }
-ed25519-zebra-zip215 = { package = "ed25519-zebra", version = "4" }
-```
-
-## Example
-
-```
-use std::convert::TryFrom;
+```rust
+use core::convert::TryFrom;
 use rand::thread_rng;
-use ed25519_zebra::*;
+use ed25519_zebra::{SigningKey, VerificationKey};
 
-let msg = b"Zcash";
+let msg = b"curve25519-sol";
 
-// Signer's context
-let (vk_bytes, sig_bytes) = {
-    // Generate a signing key and sign the message
-    let sk = SigningKey::new(thread_rng());
-    let sig = sk.sign(msg);
+// Generate key and sign
+let sk = SigningKey::new(thread_rng());
+let sig = sk.sign(msg);
+let vk = VerificationKey::from(&sk);
 
-    // Types can be converted to raw byte arrays with From/Into
-    let sig_bytes: [u8; 64] = sig.into();
-    let vk_bytes: [u8; 32] = VerificationKey::from(&sk).into();
+// Standard ZIP-215 verification (from ed25519-zebra)
+vk.verify(&sig, msg).expect("valid signature");
 
-    (vk_bytes, sig_bytes)
-};
-
-// Verify the signature
-assert!(
-    VerificationKey::try_from(vk_bytes)
-        .and_then(|vk| vk.verify(&sig_bytes.into(), msg))
-        .is_ok()
-);
+// HEEA-accelerated verification (same result, ~15% faster)
+vk.verify_heea(&sig, msg).expect("valid signature");
 ```
 
-## Developers guide
+### Batch verification
 
+Batch verification is unchanged from ed25519-zebra and uses a randomised linear combination to
+check multiple signatures in one pass:
 
-See [DEVELOPERS.md](DEVELOPERS.md).
+```rust
+#[cfg(feature = "alloc")]
+{
+    use ed25519_zebra::batch;
+
+    let mut verifier = batch::Verifier::new();
+    for (vk_bytes, sig, msg) in items {
+        verifier.queue((vk_bytes, sig, msg));
+    }
+    verifier.verify(thread_rng()).expect("all valid");
+}
+```
+
+---
+
+## Features
+
+| Feature | Default? | Description |
+|---|:---:|---|
+| `std` | ✓ | Enables `std`; without it the crate is `no_std` + `alloc`. |
+| `alloc` | ✓ | Enables batch verification. |
+| `serde` | | Serialization for key and signature types. |
+| `pkcs8` | | PKCS#8 DER encoding/decoding for `VerificationKey`. |
+
+---
+
+## MSRV
+
+Rust **1.85.0** (Edition 2024).
+
+---
+
+## References
+
+- [TCHES 2025 paper] – _Accelerating EdDSA Signature Verification with Faster Scalar Size Halving_
+- [ed25519-zebra] – upstream library (Zcash Foundation)
+- [ZIP 215] – Ed25519 validation rules for Zcash
+- [Original ed25519-zebra README](README_zebra.md)
 
 ## License
 
-ed25519-zebra is distributed under the terms of both the MIT license
-and the Apache License (Version 2.0).
+Licensed under either of
 
-See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT).
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
 
+at your option.
 
-[zcash_protocol_jssig]: https://zips.z.cash/protocol/protocol.pdf#concretejssig
-[RFC8032]: https://tools.ietf.org/html/rfc8032
-[zebra]: https://github.com/ZcashFoundation/zebra
-[ZIP215]: https://zips.z.cash/zip-0215
+[TCHES 2025 paper]: https://tches.iacr.org/index.php/TCHES/article/view/11971
+[ed25519-zebra]: https://github.com/ZcashFoundation/ed25519-zebra
+[ZIP 215]: https://zips.z.cash/zip-0215

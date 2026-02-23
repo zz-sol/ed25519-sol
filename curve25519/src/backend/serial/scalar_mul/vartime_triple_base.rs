@@ -1,9 +1,13 @@
 // -*- mode: rust; -*-
 //
-// This file is part of curve25519-dalek.
-// Copyright (c) 2016-2021 isis lovecruft
-// Copyright (c) 2016-2019 Henry de Valence
+// This file is part of curve25519-sol.
+// Copyright (c) 2025 curve25519-sol contributors
 // See LICENSE for licensing information.
+//
+// This file is new in curve25519-sol and has no upstream equivalent in
+// curve25519-dalek.  It implements a 4-variable multi-scalar multiplication
+// optimised for two 128-bit scalars and one 256-bit scalar, designed to
+// support the HEEA-accelerated Ed25519 verification path.
 #![allow(non_snake_case)]
 
 use core::cmp::Ordering;
