@@ -12,8 +12,6 @@
 
 #![allow(non_snake_case)]
 
-use cfg_if::cfg_if;
-
 use crate::edwards::CompressedEdwardsY;
 use crate::montgomery::MontgomeryPoint;
 use crate::ristretto::{CompressedRistretto, RistrettoPoint};
@@ -22,19 +20,7 @@ use crate::scalar::Scalar;
 #[cfg(feature = "precomputed-tables")]
 use crate::edwards::EdwardsBasepointTable;
 
-cfg_if! {
-    if #[cfg(curve25519_backend = "fiat")] {
-        #[cfg(curve25519_bits = "32")]
-        pub use crate::backend::serial::fiat_u32::constants::*;
-        #[cfg(curve25519_bits = "64")]
-        pub use crate::backend::serial::fiat_u64::constants::*;
-    } else {
-        #[cfg(curve25519_bits = "32")]
-        pub use crate::backend::serial::u32::constants::*;
-        #[cfg(curve25519_bits = "64")]
-        pub use crate::backend::serial::u64::constants::*;
-    }
-}
+pub use crate::backend::serial::u64::constants::*;
 
 /// The Ed25519 basepoint, in `CompressedEdwardsY` format.
 ///
@@ -141,20 +127,6 @@ mod test {
 
     /// Test that d = -121665/121666
     #[test]
-    #[cfg(all(curve25519_bits = "32", not(curve25519_backend = "fiat")))]
-    fn test_d_vs_ratio() {
-        use crate::backend::serial::u32::field::FieldElement2625;
-        let a = -&FieldElement2625([121665, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let b = FieldElement2625([121666, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let d = &a * &b.invert();
-        let d2 = &d + &d;
-        assert_eq!(d, constants::EDWARDS_D);
-        assert_eq!(d2, constants::EDWARDS_D2);
-    }
-
-    /// Test that d = -121665/121666
-    #[test]
-    #[cfg(all(curve25519_bits = "64", not(curve25519_backend = "fiat")))]
     fn test_d_vs_ratio() {
         use crate::backend::serial::u64::field::FieldElement51;
         let a = -&FieldElement51([121665, 0, 0, 0, 0]);

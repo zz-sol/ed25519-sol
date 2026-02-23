@@ -2,11 +2,7 @@
 //!
 //! Could be moved into backend/serial/u??/constants.rs
 
-#[cfg(curve25519_bits = "64")]
 pub(crate) use super::u64_constants::*;
-
-#[cfg(curve25519_bits = "32")]
-pub(crate) use super::u32_constants::*;
 
 // ------------------------------------------------------------------------
 // Tests

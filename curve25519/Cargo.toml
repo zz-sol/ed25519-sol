@@ -63,9 +63,7 @@ zeroize = { version = "1", default-features = false, optional = true }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 cpufeatures = "0.2.17"
-
-[target.'cfg(curve25519_backend = "fiat")'.dependencies]
-fiat-crypto = { version = "0.3.0", default-features = false }
+curve25519-derive = "0.1"
 
 [features]
 default = ["alloc", "precomputed-tables", "zeroize"]
@@ -77,15 +75,11 @@ group-bits = ["group", "ff/bits"]
 digest = ["dep:digest"]
 lizard = ["digest"]
 
-[target.'cfg(all(not(curve25519_backend = "fiat"), not(curve25519_backend = "serial"), target_arch = "x86_64"))'.dependencies]
-curve25519-derive = "0.1"
-
 [lints.rust.unexpected_cfgs]
 level = "warn"
 check-cfg = [
     'cfg(allow_unused_unsafe)',
-    'cfg(curve25519_backend, values("fiat", "serial", "simd", "unstable_avx512"))',
+    'cfg(curve25519_backend, values("simd"))',
     'cfg(curve25519_diagnostics, values("build"))',
-    'cfg(curve25519_bits, values("32", "64"))',
-    'cfg(nightly)',
+    'cfg(curve25519_bits, values("64"))',
 ]

@@ -11,13 +11,7 @@
 
 #![allow(non_snake_case)]
 
-#[curve25519_derive::unsafe_target_feature_specialize(
-    "avx2",
-    conditional(
-        "avx512ifma,avx512vl",
-        all(curve25519_backend = "unstable_avx512", nightly)
-    )
-)]
+#[curve25519_derive::unsafe_target_feature_specialize("avx2")]
 pub mod spec {
 
     use alloc::vec::Vec;
@@ -30,9 +24,6 @@ pub mod spec {
 
     #[for_target_feature("avx2")]
     use crate::backend::vector::avx2::{CachedPoint, ExtendedPoint};
-
-    #[for_target_feature("avx512ifma")]
-    use crate::backend::vector::ifma::{CachedPoint, ExtendedPoint};
 
     use crate::edwards::EdwardsPoint;
     use crate::scalar::Scalar;

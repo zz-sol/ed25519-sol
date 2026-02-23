@@ -120,8 +120,6 @@ use core::ops::{Add, AddAssign};
 use core::ops::{Mul, MulAssign};
 use core::ops::{Sub, SubAssign};
 
-use cfg_if::cfg_if;
-
 #[cfg(feature = "group")]
 use group::ff::{Field, FromUniformBytes, PrimeField};
 #[cfg(feature = "group-bits")]
@@ -154,45 +152,10 @@ use crate::traits::HEEADecomposition;
 mod heea;
 pub(crate) use heea::HEEA_MAX_INDEX;
 
-cfg_if! {
-    if #[cfg(curve25519_backend = "fiat")] {
-        /// An `UnpackedScalar` represents an element of the field GF(l), optimized for speed.
-        ///
-        /// This is a type alias for one of the scalar types in the `backend`
-        /// module.
-        #[cfg(curve25519_bits = "32")]
-        #[cfg_attr(
-            docsrs,
-            doc(cfg(all(feature = "fiat_backend", curve25519_bits = "32")))
-        )]
-        type UnpackedScalar = backend::serial::fiat_u32::scalar::Scalar29;
-
-        /// An `UnpackedScalar` represents an element of the field GF(l), optimized for speed.
-        ///
-        /// This is a type alias for one of the scalar types in the `backend`
-        /// module.
-        #[cfg(curve25519_bits = "64")]
-        #[cfg_attr(
-            docsrs,
-            doc(cfg(all(feature = "fiat_backend", curve25519_bits = "64")))
-        )]
-        type UnpackedScalar = backend::serial::fiat_u64::scalar::Scalar52;
-    } else if #[cfg(curve25519_bits = "64")] {
-        /// An `UnpackedScalar` represents an element of the field GF(l), optimized for speed.
-        ///
-        /// This is a type alias for one of the scalar types in the `backend`
-        /// module.
-        #[cfg_attr(docsrs, doc(cfg(curve25519_bits = "64")))]
-        type UnpackedScalar = backend::serial::u64::scalar::Scalar52;
-    } else {
-        /// An `UnpackedScalar` represents an element of the field GF(l), optimized for speed.
-        ///
-        /// This is a type alias for one of the scalar types in the `backend`
-        /// module.
-        #[cfg_attr(docsrs, doc(cfg(curve25519_bits = "64")))]
-        type UnpackedScalar = backend::serial::u32::scalar::Scalar29;
-    }
-}
+/// An `UnpackedScalar` represents an element of the field GF(l), optimized for speed.
+///
+/// This is pinned to the 64-bit serial scalar backend.
+type UnpackedScalar = backend::serial::u64::scalar::Scalar52;
 
 /// The `Scalar` struct holds an element of \\(\mathbb Z / \ell\mathbb Z \\).
 #[allow(clippy::derived_hash_with_manual_eq)]

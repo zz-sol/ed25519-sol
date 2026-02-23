@@ -16,7 +16,4 @@ pub mod packed_simd;
 
 pub mod avx2;
 
-#[cfg(all(curve25519_backend = "unstable_avx512", nightly))]
-pub mod ifma;
-
 pub mod scalar_mul;

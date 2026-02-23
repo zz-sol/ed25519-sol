@@ -70,12 +70,8 @@ use subtle::ConstantTimeEq;
 #[cfg(feature = "zeroize")]
 use zeroize::Zeroize;
 
-// We need the const 2^((p+3)/8) for elligator_encode. These defs are checked in tests::consts()
-#[cfg(all(curve25519_bits = "32", feature = "digest"))]
-const FE_C2: FieldElement = FieldElement::from_limbs([
-    34513073, 25610706, 9377949, 3500415, 12389472, 33281959, 41962654, 31548777, 326685, 11406482,
-]);
-#[cfg(all(curve25519_bits = "64", feature = "digest"))]
+// We need the const 2^((p+3)/8) for elligator_encode. This def is checked in tests::consts()
+#[cfg(feature = "digest")]
 const FE_C2: FieldElement = FieldElement::from_limbs([
     1718705420411057,
     234908883556509,
