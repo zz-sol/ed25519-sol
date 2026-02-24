@@ -1,0 +1,9 @@
+[package]
+name = "ed25519-pokos"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ed25519-heea = { path = "../ed25519-heea" }
+sha512-circuit = { path = "../../sha512-circuit" }
+sha2 = "0.10"
