@@ -8,8 +8,8 @@ use ed25519_heea::{SigningKey, VerificationKey};
 use sha2::{Digest, Sha512};
 use sha512_circuit::{
     INITIAL_STATE as SHA512_INITIAL_STATE, Sha512MessageInstance, Sha512MultiBlockProof,
-    Sha512ProofSettings, deserialize_multi_block_proof, prove_message, serialize_multi_block_proof,
-    verify_message_proof,
+    Sha512ProofSettings, deserialize_multi_block_proof, prove_message_with_settings,
+    serialize_multi_block_proof, verify_message_proof_with_settings,
 };
 
 pub const DEFAULT_REG_CONTEXT: &[u8] = b"ed25519-pokos-reg-v1";
@@ -35,7 +35,20 @@ impl AsRef<[u8]> for MessageDigest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegistrationProof(pub Vec<u8>);
+pub enum RegistrationProof {
+    // Temporary bridge proof: reveals seed bytes.
+    BridgeRevealedSeed {
+        stage_a_seed_hash: StageASeedHashProof,
+        revealed_seed: [u8; 32],
+        binding_tag: [u8; 64],
+    },
+    // Future private-witness proof shape.
+    PrivateWitness {
+        opaque_proof: Vec<u8>,
+        binding_tag: [u8; 64],
+        version: u16,
+    },
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthProof(pub Vec<u8>);
@@ -73,8 +86,11 @@ pub enum PokosError {
     PublicKeyMismatch,
     CommitmentMismatch,
     DigestMismatch,
+    VerifierPolicyMismatch,
     NotRegistered,
     InvalidSha512Proof,
+    UnsupportedProofKind,
+    InvalidPrivateWitnessPayload,
     Backend(String),
 }
 
@@ -87,8 +103,11 @@ impl Display for PokosError {
             Self::PublicKeyMismatch => write!(f, "public key does not match derived key"),
             Self::CommitmentMismatch => write!(f, "seed commitment opening does not match seed"),
             Self::DigestMismatch => write!(f, "message digest mismatch"),
+            Self::VerifierPolicyMismatch => write!(f, "proof settings do not match verifier policy"),
             Self::NotRegistered => write!(f, "public key and seed commitment are not registered"),
             Self::InvalidSha512Proof => write!(f, "invalid sha512-circuit proof payload"),
+            Self::UnsupportedProofKind => write!(f, "unsupported proof kind for this backend"),
+            Self::InvalidPrivateWitnessPayload => write!(f, "invalid private witness payload"),
             Self::Backend(msg) => write!(f, "backend error: {msg}"),
         }
     }
@@ -184,6 +203,103 @@ pub trait RegistrationStore {
     ) -> Result<bool, Self::Error>;
 }
 
+pub struct PokosCoordinator<B, S> {
+    backend: B,
+    store: S,
+}
+
+impl<B, S> PokosCoordinator<B, S> {
+    pub fn new(backend: B, store: S) -> Self {
+        Self { backend, store }
+    }
+
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn store_mut(&mut self) -> &mut S {
+        &mut self.store
+    }
+}
+
+impl<B, S> PokosCoordinator<B, S>
+where
+    B: PokosRegistrar<RegistrationProof = RegistrationProof, Error = PokosError>
+        + PokosAuthenticator<AuthProof = AuthProof, Error = PokosError, Digest = MessageDigest>
+        + PokosVerifier<
+            RegistrationProof = RegistrationProof,
+            AuthProof = AuthProof,
+            Error = PokosError,
+            Digest = MessageDigest,
+        >,
+    S: RegistrationStore<Error = PokosError>,
+{
+    pub fn register_and_store(
+        &mut self,
+        seed: Seed,
+        reg_context: &[u8],
+    ) -> Result<RegistrationArtifact<RegistrationProof>, PokosError> {
+        let artifact = self.backend.register(seed, reg_context)?;
+        let ok = self.backend.verify_registration(
+            &artifact.proof,
+            artifact.public_key,
+            &artifact.seed_commitment,
+            reg_context,
+        )?;
+        if !ok {
+            return Err(PokosError::InvalidSha512Proof);
+        }
+        self.store
+            .insert(artifact.public_key, &artifact.seed_commitment)?;
+        Ok(artifact)
+    }
+
+    pub fn prove_message(
+        &self,
+        seed: Seed,
+        commitment_opening: &[u8],
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        message: &[u8],
+        auth_context: &[u8],
+    ) -> Result<MessageAuthArtifact<AuthProof, MessageDigest>, PokosError> {
+        self.backend.prove_message(
+            seed,
+            commitment_opening,
+            public_key,
+            seed_commitment,
+            message,
+            auth_context,
+        )
+    }
+
+    pub fn verify_message_with_registration(
+        &self,
+        proof: &AuthProof,
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        message: &[u8],
+        auth_context: &[u8],
+        expected_digest: &MessageDigest,
+    ) -> Result<bool, PokosError> {
+        if !self.store.is_registered(public_key, seed_commitment)? {
+            return Err(PokosError::NotRegistered);
+        }
+        self.backend.verify_message(
+            proof,
+            public_key,
+            seed_commitment,
+            message,
+            auth_context,
+            expected_digest,
+        )
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct InMemoryRegistrationStore {
     entries: BTreeSet<(PublicKey, Vec<u8>)>,
@@ -276,23 +392,144 @@ impl SeedCommitmentScheme for Sha512SeedCommitment {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct InsecureReferenceBackend;
-
-impl InsecureReferenceBackend {
-    fn registration_proof_bytes(
+pub trait StageASeedHashEngine {
+    fn prove_registration(
+        &self,
+        seed: &Seed,
         public_key: PublicKey,
         seed_commitment: &SeedCommitment,
         reg_context: &[u8],
-    ) -> Vec<u8> {
+    ) -> Result<RegistrationProof, PokosError>;
+
+    fn verify_registration(
+        &self,
+        proof: &RegistrationProof,
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        reg_context: &[u8],
+    ) -> Result<bool, PokosError>;
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PrivateSeedStageAEngine;
+
+impl StageASeedHashEngine for PrivateSeedStageAEngine {
+    fn prove_registration(
+        &self,
+        _seed: &Seed,
+        _public_key: PublicKey,
+        _seed_commitment: &SeedCommitment,
+        _reg_context: &[u8],
+    ) -> Result<RegistrationProof, PokosError> {
+        Err(PokosError::Backend(
+            "private-witness Stage A engine is not implemented yet".to_string(),
+        ))
+    }
+
+    fn verify_registration(
+        &self,
+        _proof: &RegistrationProof,
+        _public_key: PublicKey,
+        _seed_commitment: &SeedCommitment,
+        _reg_context: &[u8],
+    ) -> Result<bool, PokosError> {
+        Err(PokosError::Backend(
+            "private-witness Stage A engine is not implemented yet".to_string(),
+        ))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PublicSeedSha512StageABridge;
+
+impl PublicSeedSha512StageABridge {
+    fn registration_binding_tag(
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        reg_context: &[u8],
+        seed_hash_digest: &[u8; 64],
+    ) -> [u8; 64] {
         let mut hasher = Sha512::new();
-        hasher.update(b"registration-proof-v0");
+        hasher.update(b"registration-binding-v1");
         hasher.update(public_key.0);
         hasher.update((seed_commitment.0.len() as u64).to_le_bytes());
         hasher.update(&seed_commitment.0);
         hasher.update((reg_context.len() as u64).to_le_bytes());
         hasher.update(reg_context);
-        hasher.finalize().to_vec()
+        hasher.update(seed_hash_digest);
+        hasher.finalize().into()
+    }
+}
+
+impl StageASeedHashEngine for PublicSeedSha512StageABridge {
+    fn prove_registration(
+        &self,
+        seed: &Seed,
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        reg_context: &[u8],
+    ) -> Result<RegistrationProof, PokosError> {
+        let stage_a_seed_hash = prove_seed_hash_statement(seed)?;
+        let binding_tag = Self::registration_binding_tag(
+            public_key,
+            seed_commitment,
+            reg_context,
+            &stage_a_seed_hash.digest,
+        );
+        Ok(RegistrationProof::BridgeRevealedSeed {
+            stage_a_seed_hash,
+            revealed_seed: seed.0,
+            binding_tag,
+        })
+    }
+
+    fn verify_registration(
+        &self,
+        proof: &RegistrationProof,
+        public_key: PublicKey,
+        seed_commitment: &SeedCommitment,
+        reg_context: &[u8],
+    ) -> Result<bool, PokosError> {
+        let RegistrationProof::BridgeRevealedSeed {
+            stage_a_seed_hash,
+            revealed_seed,
+            binding_tag,
+        } = proof
+        else {
+            return Err(PokosError::UnsupportedProofKind);
+        };
+
+        let expected_binding = Self::registration_binding_tag(
+            public_key,
+            seed_commitment,
+            reg_context,
+            &stage_a_seed_hash.digest,
+        );
+        if *binding_tag != expected_binding {
+            return Ok(false);
+        }
+
+        let seed = Seed(*revealed_seed);
+        if !stage_a_seed_hash.verify_against_message(&seed.0)? {
+            return Ok(false);
+        }
+        let derived_pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed)?;
+        if derived_pk != public_key {
+            return Ok(false);
+        }
+        let derived_commitment = Sha512SeedCommitment::commit(&seed, &[], DEFAULT_COMMIT_DOMAIN)?;
+        Ok(derived_commitment == *seed_commitment)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BridgeBackend<E = PublicSeedSha512StageABridge> {
+    stage_a: E,
+}
+
+impl<E> BridgeBackend<E> {
+    pub fn new(stage_a: E) -> Self {
+        Self { stage_a }
     }
 
     fn message_proof_bytes(
@@ -314,7 +551,21 @@ impl InsecureReferenceBackend {
     }
 }
 
-impl PokosRegistrar for InsecureReferenceBackend {
+impl Default for BridgeBackend<PublicSeedSha512StageABridge> {
+    fn default() -> Self {
+        Self {
+            stage_a: PublicSeedSha512StageABridge,
+        }
+    }
+}
+
+#[deprecated(note = "Use BridgeBackend instead; this is a temporary seed-disclosure bridge.")]
+pub type InsecureReferenceBackend = BridgeBackend<PublicSeedSha512StageABridge>;
+
+impl<E> PokosRegistrar for BridgeBackend<E>
+where
+    E: StageASeedHashEngine,
+{
     type RegistrationProof = RegistrationProof;
     type Error = PokosError;
 
@@ -328,11 +579,9 @@ impl PokosRegistrar for InsecureReferenceBackend {
         }
         let public_key = Ed25519HeeaKeyDeriver::derive_public_key(&seed)?;
         let seed_commitment = Sha512SeedCommitment::commit(&seed, &[], DEFAULT_COMMIT_DOMAIN)?;
-        let proof = RegistrationProof(Self::registration_proof_bytes(
-            public_key,
-            &seed_commitment,
-            reg_context,
-        ));
+        let proof = self
+            .stage_a
+            .prove_registration(&seed, public_key, &seed_commitment, reg_context)?;
         Ok(RegistrationArtifact {
             proof,
             public_key,
@@ -341,7 +590,10 @@ impl PokosRegistrar for InsecureReferenceBackend {
     }
 }
 
-impl PokosAuthenticator for InsecureReferenceBackend {
+impl<E> PokosAuthenticator for BridgeBackend<E>
+where
+    E: StageASeedHashEngine,
+{
     type AuthProof = AuthProof;
     type Error = PokosError;
     type Digest = MessageDigest;
@@ -388,7 +640,10 @@ impl PokosAuthenticator for InsecureReferenceBackend {
     }
 }
 
-impl PokosVerifier for InsecureReferenceBackend {
+impl<E> PokosVerifier for BridgeBackend<E>
+where
+    E: StageASeedHashEngine,
+{
     type RegistrationProof = RegistrationProof;
     type AuthProof = AuthProof;
     type Error = PokosError;
@@ -407,7 +662,8 @@ impl PokosVerifier for InsecureReferenceBackend {
         if seed_commitment.0.is_empty() {
             return Err(PokosError::EmptyCommitment);
         }
-        Ok(proof.0 == Self::registration_proof_bytes(public_key, seed_commitment, reg_context))
+        self.stage_a
+            .verify_registration(proof, public_key, seed_commitment, reg_context)
     }
 
     fn verify_message(
@@ -449,6 +705,17 @@ pub struct StageASeedHashProof {
     pub serialized_proof: Vec<u8>,
 }
 
+pub fn stage_a_sha512_verifier_policy() -> Sha512ProofSettings {
+    Sha512ProofSettings {
+        log_blowup: 3,
+        log_final_poly_len: 4,
+        num_queries: 2,
+        commit_proof_of_work_bits: 1,
+        query_proof_of_work_bits: 1,
+        rng_seed: 1,
+    }
+}
+
 impl StageASeedHashProof {
     pub fn from_multi_block_proof(proof: &Sha512MultiBlockProof) -> Result<Self, PokosError> {
         let serialized_proof =
@@ -470,12 +737,19 @@ impl StageASeedHashProof {
     }
 
     pub fn verify_against_message(&self, message: &[u8]) -> Result<bool, PokosError> {
+        if self.settings != stage_a_sha512_verifier_policy() {
+            return Err(PokosError::VerifierPolicyMismatch);
+        }
         let proof = self.to_multi_block_proof()?;
         let instance = Sha512MessageInstance {
             initial_state: SHA512_INITIAL_STATE,
             message: message.to_vec(),
         };
-        Ok(verify_message_proof(&instance, &proof))
+        Ok(verify_message_proof_with_settings(
+            &instance,
+            &proof,
+            stage_a_sha512_verifier_policy(),
+        ))
     }
 }
 
@@ -484,8 +758,36 @@ pub fn prove_seed_hash_statement(seed: &Seed) -> Result<StageASeedHashProof, Pok
         initial_state: SHA512_INITIAL_STATE,
         message: seed.0.to_vec(),
     };
-    let proof = prove_message(&instance).map_err(|e| PokosError::Backend(e.to_string()))?;
+    let proof = prove_message_with_settings(&instance, stage_a_sha512_verifier_policy())
+        .map_err(|e| PokosError::Backend(e.to_string()))?;
     StageASeedHashProof::from_multi_block_proof(&proof)
+}
+
+pub fn registration_and_authenticate(
+    seed: Seed,
+    message: &[u8],
+    reg_context: &[u8],
+    auth_context: &[u8],
+) -> Result<
+    (
+        RegistrationArtifact<RegistrationProof>,
+        MessageAuthArtifact<AuthProof, MessageDigest>,
+    ),
+    PokosError,
+> {
+    let backend = BridgeBackend::default();
+    let store = InMemoryRegistrationStore::new();
+    let mut coordinator = PokosCoordinator::new(backend, store);
+    let reg = coordinator.register_and_store(seed, reg_context)?;
+    let auth = coordinator.prove_message(
+        seed,
+        b"",
+        reg.public_key,
+        &reg.seed_commitment,
+        message,
+        auth_context,
+    )?;
+    Ok((reg, auth))
 }
 
 #[cfg(test)]
@@ -542,7 +844,7 @@ mod tests {
 
     #[test]
     fn reference_backend_register_and_verify() {
-        let backend = InsecureReferenceBackend;
+        let backend = BridgeBackend::default();
         let seed = Seed([5_u8; 32]);
 
         let reg = backend.register(seed, DEFAULT_REG_CONTEXT).expect("register");
@@ -560,7 +862,7 @@ mod tests {
 
     #[test]
     fn reference_backend_prove_and_verify_message() {
-        let backend = InsecureReferenceBackend;
+        let backend = BridgeBackend::default();
         let seed = Seed([7_u8; 32]);
         let pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive pk");
         let opening = b"";
@@ -593,7 +895,7 @@ mod tests {
 
     #[test]
     fn reference_backend_rejects_wrong_digest() {
-        let backend = InsecureReferenceBackend;
+        let backend = BridgeBackend::default();
         let seed = Seed([17_u8; 32]);
         let pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive pk");
         let opening = b"";
@@ -646,5 +948,146 @@ mod tests {
                 .verify_against_message(&wrong_message)
                 .expect("verify against message")
         );
+    }
+
+    #[test]
+    fn stage_a_seed_hash_proof_rejects_non_policy_settings() {
+        let seed = Seed([44_u8; 32]);
+        let mut stage_a = prove_seed_hash_statement(&seed).expect("stage a prove");
+        stage_a.settings.rng_seed ^= 1;
+        let err = stage_a
+            .verify_against_message(&seed.0)
+            .expect_err("must reject policy mismatch");
+        assert_eq!(err, PokosError::VerifierPolicyMismatch);
+    }
+
+    #[test]
+    fn registration_verify_rejects_tampered_binding_tag() {
+        let backend = BridgeBackend::default();
+        let seed = Seed([77_u8; 32]);
+        let mut reg = backend.register(seed, DEFAULT_REG_CONTEXT).expect("register");
+        if let RegistrationProof::BridgeRevealedSeed { binding_tag, .. } = &mut reg.proof {
+            binding_tag[0] ^= 1;
+        } else {
+            panic!("expected bridge proof");
+        }
+        assert!(
+            !backend
+                .verify_registration(
+                    &reg.proof,
+                    reg.public_key,
+                    &reg.seed_commitment,
+                    DEFAULT_REG_CONTEXT
+                )
+                .expect("verify registration")
+        );
+    }
+
+    #[test]
+    fn coordinator_requires_registration_before_message_verify() {
+        let backend = BridgeBackend::default();
+        let store = InMemoryRegistrationStore::new();
+        let coordinator = PokosCoordinator::new(backend, store);
+
+        let seed = Seed([12_u8; 32]);
+        let pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive pk");
+        let commitment =
+            Sha512SeedCommitment::commit(&seed, b"", DEFAULT_COMMIT_DOMAIN).expect("commit");
+        let auth = coordinator
+            .prove_message(
+                seed,
+                b"",
+                pk,
+                &commitment,
+                b"hello",
+                DEFAULT_AUTH_CONTEXT,
+            )
+            .expect("prove");
+
+        let err = coordinator
+            .verify_message_with_registration(
+                &auth.proof,
+                pk,
+                &commitment,
+                b"hello",
+                DEFAULT_AUTH_CONTEXT,
+                &auth.digest,
+            )
+            .expect_err("must reject unregistered");
+        assert_eq!(err, PokosError::NotRegistered);
+    }
+
+    #[test]
+    fn coordinator_verifies_after_registration() {
+        let backend = BridgeBackend::default();
+        let store = InMemoryRegistrationStore::new();
+        let mut coordinator = PokosCoordinator::new(backend, store);
+
+        let seed = Seed([13_u8; 32]);
+        let reg = coordinator
+            .register_and_store(seed, DEFAULT_REG_CONTEXT)
+            .expect("register and store");
+        let auth = coordinator
+            .prove_message(
+                seed,
+                b"",
+                reg.public_key,
+                &reg.seed_commitment,
+                b"hello",
+                DEFAULT_AUTH_CONTEXT,
+            )
+            .expect("prove");
+        assert!(
+            coordinator
+                .verify_message_with_registration(
+                    &auth.proof,
+                    reg.public_key,
+                    &reg.seed_commitment,
+                    b"hello",
+                    DEFAULT_AUTH_CONTEXT,
+                    &auth.digest,
+                )
+                .expect("verify")
+        );
+    }
+
+    #[test]
+    fn registration_and_authenticate_helper_roundtrip() {
+        let seed = Seed([22_u8; 32]);
+        let (reg, auth) = registration_and_authenticate(
+            seed,
+            b"hello",
+            DEFAULT_REG_CONTEXT,
+            DEFAULT_AUTH_CONTEXT,
+        )
+        .expect("full flow");
+        let backend = BridgeBackend::default();
+        let store = InMemoryRegistrationStore::new();
+        let mut coordinator = PokosCoordinator::new(backend, store);
+        coordinator
+            .store_mut()
+            .insert(reg.public_key, &reg.seed_commitment)
+            .expect("insert");
+        assert!(
+            coordinator
+                .verify_message_with_registration(
+                    &auth.proof,
+                    reg.public_key,
+                    &reg.seed_commitment,
+                    b"hello",
+                    DEFAULT_AUTH_CONTEXT,
+                    &auth.digest,
+                )
+                .expect("verify")
+        );
+    }
+
+    #[test]
+    fn private_stage_a_engine_is_explicitly_unimplemented() {
+        let backend = BridgeBackend::new(PrivateSeedStageAEngine);
+        let err = backend
+            .register(Seed([3_u8; 32]), DEFAULT_REG_CONTEXT)
+            .expect_err("must fail until private witness backend is implemented");
+        assert!(matches!(err, PokosError::Backend(_)));
     }
 }
