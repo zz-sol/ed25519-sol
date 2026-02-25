@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+use curve25519::constants::ED25519_BASEPOINT_TABLE;
+use curve25519::scalar::Scalar;
 use ed25519_heea::{SigningKey, VerificationKey};
 use sha2::{Digest, Sha512};
 use sha512_circuit::{
@@ -23,6 +25,10 @@ const REG_PROOF_MAGIC: [u8; 4] = *b"RPF1";
 const AUTH_PROOF_MAGIC: [u8; 4] = *b"APF1";
 const REG_RECORD_MAGIC: [u8; 4] = *b"RCR1";
 const AUTH_RECORD_MAGIC: [u8; 4] = *b"ACR1";
+const MAX_REGISTRATION_PROOF_BYTES: usize = 16 * 1024 * 1024;
+const MAX_AUTH_PROOF_BYTES: usize = 16 * 1024 * 1024;
+const MAX_REGISTRATION_RECORD_BYTES: usize = 32 * 1024 * 1024;
+const MAX_AUTH_RECORD_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Seed(pub [u8; 32]);
@@ -362,6 +368,19 @@ where
         )
     }
 
+    pub fn ingest_registration_record(
+        &mut self,
+        record: &RegistrationRecord,
+    ) -> Result<(), PokosError> {
+        let ok = self.verify_registration_record(record)?;
+        if !ok {
+            return Err(PokosError::InvalidSha512Proof);
+        }
+        self.store
+            .insert(record.public_key, &record.seed_commitment)?;
+        Ok(())
+    }
+
     pub fn verify_message_record(
         &self,
         record: &MessageAuthRecord,
@@ -445,6 +464,17 @@ impl SeedToPublicKey for Ed25519HeeaKeyDeriver {
     }
 }
 
+fn derive_public_key_from_sha512_digest(digest: &[u8; 64]) -> PublicKey {
+    let mut scalar_bytes = [0_u8; 32];
+    scalar_bytes.copy_from_slice(&digest[..32]);
+    scalar_bytes[0] &= 248;
+    scalar_bytes[31] &= 127;
+    scalar_bytes[31] |= 64;
+    let scalar = Scalar::from_bytes_mod_order(scalar_bytes);
+    let point = &scalar * ED25519_BASEPOINT_TABLE;
+    PublicKey(point.compress().to_bytes())
+}
+
 pub struct Sha512SeedCommitment;
 
 impl SeedCommitmentScheme for Sha512SeedCommitment {
@@ -499,6 +529,7 @@ impl StageASeedHashEngine for PrivateSeedStageAEngine {
     fn prove_registration(
         &self,
         seed: &Seed,
+        commitment_opening: &[u8],
         public_key: PublicKey,
         seed_commitment: &SeedCommitment,
         reg_context: &[u8],
@@ -514,6 +545,7 @@ impl StageASeedHashEngine for PrivateSeedStageAEngine {
         let opaque_proof = serialize_seed32_private_proof(&bundle).map_err(PokosError::Backend)?;
         Ok(RegistrationProof::PrivateWitness {
             opaque_proof,
+            revealed_opening: commitment_opening.to_vec(),
             binding_tag,
             version: Self::PRIVATE_WITNESS_VERSION,
         })
@@ -528,6 +560,7 @@ impl StageASeedHashEngine for PrivateSeedStageAEngine {
     ) -> Result<bool, PokosError> {
         let RegistrationProof::PrivateWitness {
             opaque_proof,
+            revealed_opening,
             binding_tag,
             version,
         } = proof
@@ -563,11 +596,12 @@ impl StageASeedHashEngine for PrivateSeedStageAEngine {
         let mut seed_bytes = [0_u8; 32];
         seed_bytes.copy_from_slice(&instance.message);
         let seed = Seed(seed_bytes);
-        let derived_pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed)?;
+        let derived_pk = derive_public_key_from_sha512_digest(&bundle.digest);
         if derived_pk != public_key {
             return Ok(false);
         }
-        let derived_commitment = Sha512SeedCommitment::commit(&seed, &[], DEFAULT_COMMIT_DOMAIN)?;
+        let derived_commitment =
+            Sha512SeedCommitment::commit(&seed, revealed_opening, DEFAULT_COMMIT_DOMAIN)?;
         Ok(derived_commitment == *seed_commitment)
     }
 }
@@ -598,6 +632,7 @@ impl StageASeedHashEngine for PublicSeedSha512StageABridge {
     fn prove_registration(
         &self,
         seed: &Seed,
+        commitment_opening: &[u8],
         public_key: PublicKey,
         seed_commitment: &SeedCommitment,
         reg_context: &[u8],
@@ -612,6 +647,7 @@ impl StageASeedHashEngine for PublicSeedSha512StageABridge {
         Ok(RegistrationProof::BridgeRevealedSeed {
             stage_a_seed_hash,
             revealed_seed: seed.0,
+            revealed_opening: commitment_opening.to_vec(),
             binding_tag,
         })
     }
@@ -626,6 +662,7 @@ impl StageASeedHashEngine for PublicSeedSha512StageABridge {
         let RegistrationProof::BridgeRevealedSeed {
             stage_a_seed_hash,
             revealed_seed,
+            revealed_opening,
             binding_tag,
         } = proof
         else {
@@ -646,11 +683,12 @@ impl StageASeedHashEngine for PublicSeedSha512StageABridge {
         if !stage_a_seed_hash.verify_against_message(&seed.0)? {
             return Ok(false);
         }
-        let derived_pk = Ed25519HeeaKeyDeriver::derive_public_key(&seed)?;
+        let derived_pk = derive_public_key_from_sha512_digest(&stage_a_seed_hash.digest);
         if derived_pk != public_key {
             return Ok(false);
         }
-        let derived_commitment = Sha512SeedCommitment::commit(&seed, &[], DEFAULT_COMMIT_DOMAIN)?;
+        let derived_commitment =
+            Sha512SeedCommitment::commit(&seed, revealed_opening, DEFAULT_COMMIT_DOMAIN)?;
         Ok(derived_commitment == *seed_commitment)
     }
 }
@@ -718,8 +756,13 @@ where
         let seed_commitment =
             Sha512SeedCommitment::commit(&seed, commitment_opening, DEFAULT_COMMIT_DOMAIN)?;
         let proof =
-            self.stage_a
-                .prove_registration(&seed, public_key, &seed_commitment, reg_context)?;
+            self.stage_a.prove_registration(
+                &seed,
+                commitment_opening,
+                public_key,
+                &seed_commitment,
+                reg_context,
+            )?;
         Ok(RegistrationArtifact {
             proof,
             public_key,
@@ -758,7 +801,7 @@ where
         let seed_commitment = Sha512SeedCommitment::commit(&seed, &[], DEFAULT_COMMIT_DOMAIN)?;
         let proof =
             self.stage_a
-                .prove_registration(&seed, public_key, &seed_commitment, reg_context)?;
+                .prove_registration(&seed, &[], public_key, &seed_commitment, reg_context)?;
         Ok(RegistrationArtifact {
             proof,
             public_key,
@@ -1240,10 +1283,13 @@ pub fn serialize_registration_proof(proof: &RegistrationProof) -> Vec<u8> {
         RegistrationProof::BridgeRevealedSeed {
             stage_a_seed_hash,
             revealed_seed,
+            revealed_opening,
             binding_tag,
         } => {
             out.push(1);
             out.extend_from_slice(revealed_seed);
+            put_u64_le(&mut out, revealed_opening.len() as u64);
+            out.extend_from_slice(revealed_opening);
             out.extend_from_slice(binding_tag);
             let stage_a = serialize_stage_a_seed_hash_proof(stage_a_seed_hash);
             put_u64_le(&mut out, stage_a.len() as u64);
@@ -1251,11 +1297,14 @@ pub fn serialize_registration_proof(proof: &RegistrationProof) -> Vec<u8> {
         }
         RegistrationProof::PrivateWitness {
             opaque_proof,
+            revealed_opening,
             binding_tag,
             version,
         } => {
             out.push(2);
             put_u16_le(&mut out, *version);
+            put_u64_le(&mut out, revealed_opening.len() as u64);
+            out.extend_from_slice(revealed_opening);
             out.extend_from_slice(binding_tag);
             put_u64_le(&mut out, opaque_proof.len() as u64);
             out.extend_from_slice(opaque_proof);
@@ -1265,6 +1314,9 @@ pub fn serialize_registration_proof(proof: &RegistrationProof) -> Vec<u8> {
 }
 
 pub fn deserialize_registration_proof(bytes: &[u8]) -> Result<RegistrationProof, PokosError> {
+    if bytes.len() > MAX_REGISTRATION_PROOF_BYTES {
+        return Err(PokosError::InvalidPrivateWitnessPayload);
+    }
     let mut offset = 0;
     let magic = read_exact(bytes, &mut offset, 4)?;
     if magic != REG_PROOF_MAGIC {
@@ -1277,6 +1329,8 @@ pub fn deserialize_registration_proof(bytes: &[u8]) -> Result<RegistrationProof,
         1 => {
             let mut revealed_seed = [0_u8; 32];
             revealed_seed.copy_from_slice(read_exact(bytes, &mut offset, 32)?);
+            let opening_len = read_u64_le(bytes, &mut offset)? as usize;
+            let revealed_opening = read_exact(bytes, &mut offset, opening_len)?.to_vec();
             let mut binding_tag = [0_u8; 64];
             binding_tag.copy_from_slice(read_exact(bytes, &mut offset, 64)?);
             let stage_len = read_u64_le(bytes, &mut offset)? as usize;
@@ -1288,11 +1342,14 @@ pub fn deserialize_registration_proof(bytes: &[u8]) -> Result<RegistrationProof,
             Ok(RegistrationProof::BridgeRevealedSeed {
                 stage_a_seed_hash,
                 revealed_seed,
+                revealed_opening,
                 binding_tag,
             })
         }
         2 => {
             let version = read_u16_le(bytes, &mut offset)?;
+            let opening_len = read_u64_le(bytes, &mut offset)? as usize;
+            let revealed_opening = read_exact(bytes, &mut offset, opening_len)?.to_vec();
             let mut binding_tag = [0_u8; 64];
             binding_tag.copy_from_slice(read_exact(bytes, &mut offset, 64)?);
             let opaque_len = read_u64_le(bytes, &mut offset)? as usize;
@@ -1302,6 +1359,7 @@ pub fn deserialize_registration_proof(bytes: &[u8]) -> Result<RegistrationProof,
             }
             Ok(RegistrationProof::PrivateWitness {
                 opaque_proof,
+                revealed_opening,
                 binding_tag,
                 version,
             })
@@ -1347,6 +1405,9 @@ pub fn serialize_auth_proof(proof: &AuthProof) -> Vec<u8> {
 }
 
 pub fn deserialize_auth_proof(bytes: &[u8]) -> Result<AuthProof, PokosError> {
+    if bytes.len() > MAX_AUTH_PROOF_BYTES {
+        return Err(PokosError::InvalidPrivateWitnessPayload);
+    }
     let mut offset = 0;
     let magic = read_exact(bytes, &mut offset, 4)?;
     if magic != AUTH_PROOF_MAGIC {
@@ -1445,6 +1506,9 @@ pub fn serialize_registration_record(record: &RegistrationRecord) -> Vec<u8> {
 }
 
 pub fn deserialize_registration_record(bytes: &[u8]) -> Result<RegistrationRecord, PokosError> {
+    if bytes.len() > MAX_REGISTRATION_RECORD_BYTES {
+        return Err(PokosError::InvalidPrivateWitnessPayload);
+    }
     let mut offset = 0;
     let magic = read_exact(bytes, &mut offset, 4)?;
     if magic != REG_RECORD_MAGIC {
@@ -1489,6 +1553,9 @@ pub fn serialize_message_auth_record(record: &MessageAuthRecord) -> Vec<u8> {
 }
 
 pub fn deserialize_message_auth_record(bytes: &[u8]) -> Result<MessageAuthRecord, PokosError> {
+    if bytes.len() > MAX_AUTH_RECORD_BYTES {
+        return Err(PokosError::InvalidPrivateWitnessPayload);
+    }
     let mut offset = 0;
     let magic = read_exact(bytes, &mut offset, 4)?;
     if magic != AUTH_RECORD_MAGIC {
@@ -1558,6 +1625,17 @@ mod tests {
         let pk1 = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive");
         let pk2 = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive");
         assert_eq!(pk1, pk2);
+    }
+
+    #[test]
+    fn digest_clamp_public_key_matches_seed_derivation() {
+        for seed_bytes in [[0_u8; 32], [7_u8; 32], [42_u8; 32], [99_u8; 32]] {
+            let seed = Seed(seed_bytes);
+            let expected = Ed25519HeeaKeyDeriver::derive_public_key(&seed).expect("derive");
+            let digest: [u8; 64] = Sha512::digest(seed.0).into();
+            let from_digest = derive_public_key_from_sha512_digest(&digest);
+            assert_eq!(expected, from_digest);
+        }
     }
 
     #[test]
@@ -2162,5 +2240,72 @@ mod tests {
             .verify_message_record(&record, b"hello")
             .expect_err("must reject wrong version");
         assert_eq!(err, PokosError::VersionMismatch);
+    }
+
+    #[test]
+    fn receiver_ingests_registration_record_then_verifies_message_record() {
+        let sender_backend = BridgeBackend::new(PrivateSeedStageAEngine);
+        let sender_store = InMemoryRegistrationStore::new();
+        let mut sender = PokosCoordinator::new(sender_backend, sender_store);
+
+        let seed = Seed([105_u8; 32]);
+        let reg_artifact = sender
+            .register_and_store(seed, DEFAULT_REG_CONTEXT)
+            .expect("sender register");
+        let auth_artifact = sender
+            .prove_message(
+                seed,
+                b"",
+                reg_artifact.public_key,
+                &reg_artifact.seed_commitment,
+                b"network verify",
+                DEFAULT_AUTH_CONTEXT,
+            )
+            .expect("sender prove");
+
+        let reg_record =
+            RegistrationRecord::from_artifact(reg_artifact, DEFAULT_REG_CONTEXT);
+        let auth_record = MessageAuthRecord::from_artifact(auth_artifact, DEFAULT_AUTH_CONTEXT);
+
+        let reg_bytes = serialize_registration_record(&reg_record);
+        let auth_bytes = serialize_message_auth_record(&auth_record);
+        let reg_decoded = deserialize_registration_record(&reg_bytes).expect("decode reg");
+        let auth_decoded = deserialize_message_auth_record(&auth_bytes).expect("decode auth");
+
+        let receiver_backend = BridgeBackend::new(PrivateSeedStageAEngine);
+        let receiver_store = InMemoryRegistrationStore::new();
+        let mut receiver = PokosCoordinator::new(receiver_backend, receiver_store);
+        receiver
+            .ingest_registration_record(&reg_decoded)
+            .expect("ingest");
+        assert!(
+            receiver
+                .verify_message_record(&auth_decoded, b"network verify")
+                .expect("verify")
+        );
+    }
+
+    #[test]
+    fn receiver_rejects_tampered_registration_record_on_ingest() {
+        let backend = BridgeBackend::default();
+        let store = InMemoryRegistrationStore::new();
+        let mut sender = PokosCoordinator::new(backend, store);
+        let reg_artifact = sender
+            .register_and_store(Seed([106_u8; 32]), DEFAULT_REG_CONTEXT)
+            .expect("sender register");
+        let mut record = RegistrationRecord::from_artifact(reg_artifact, DEFAULT_REG_CONTEXT);
+        if let RegistrationProof::BridgeRevealedSeed { binding_tag, .. } = &mut record.proof {
+            binding_tag[0] ^= 1;
+        } else {
+            panic!("expected bridge proof");
+        }
+
+        let receiver_backend = BridgeBackend::default();
+        let receiver_store = InMemoryRegistrationStore::new();
+        let mut receiver = PokosCoordinator::new(receiver_backend, receiver_store);
+        let err = receiver
+            .ingest_registration_record(&record)
+            .expect_err("ingest must fail");
+        assert_eq!(err, PokosError::InvalidSha512Proof);
     }
 }

@@ -546,9 +546,19 @@ dependencies = [
 name = "ed25519-pokos"
 version = "0.1.0"
 dependencies = [
+ "curve25519-sol",
  "ed25519-heea",
  "sha2 0.10.9",
  "sha512-circuit",
+]
+
+[[package]]
+name = "ed25519-stagea-circuit"
+version = "0.1.0"
+dependencies = [
+ "curve25519-sol",
+ "ed25519-heea",
+ "sha2 0.10.9",
 ]
 
 [[package]]
