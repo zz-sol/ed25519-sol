@@ -3,7 +3,7 @@ members = [
     "curve25519-cuda",
     "curve25519",
     "curve25519-derive",
-    "ed25519-heea",
+    "ed25519-heea", "ed25519-pokos",
 ]
 resolver = "2"
 

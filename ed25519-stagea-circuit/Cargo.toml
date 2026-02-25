@@ -1,0 +1,11 @@
+[package]
+name = "ed25519-stagea-circuit"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+curve25519 = { path = "../curve25519", package = "curve25519-sol", default-features = false, features = ["precomputed-tables"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+ed25519-heea = { path = "../ed25519-heea" }
